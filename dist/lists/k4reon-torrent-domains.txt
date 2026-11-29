@@ -1309,6 +1309,7 @@
 +.hgzone.ro
 +.hhanclub.top
 +.hi10anime.com
++.hidden.torrentonline.cc
 +.high-def.virtualplace.ro
 +.highspeedtorrents.org
 +.hitpt.com
@@ -2537,6 +2538,7 @@
 +.stremio.com
 +.stuckgamer.com
 +.stufftorrents.be
++.su-data.com
 +.sub.kamigami.org
 +.subs.3wanime.org
 +.subsplease.org
@@ -3219,6 +3221,7 @@
 +.tracker.btnext.com
 +.tracker.btsync.gq
 +.tracker.bug38.com
++.tracker.bunk.im
 +.tracker.bz
 +.tracker.cangku.moe
 +.tracker.clubb.ro
