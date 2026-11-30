@@ -70,7 +70,6 @@
       { "url": "https://raw.githubusercontent.com/Keviin560/Shunt_Rules/main/rule/Loon/Whatsapp.lsr", "format": "loon" }
     ],
     "ipcidr": [
-      { "url": "https://raw.githubusercontent.com/Keviin560/Shunt_Rules/main/rule/Loon/Telegram.lsr", "format": "loon" },
       { "url": "https://raw.githubusercontent.com/Keviin560/Shunt_Rules/main/rule/Loon/Whatsapp.lsr", "format": "loon" },
       { "url": "https://github.com/DustinWin/ruleset_geodata/releases/download/mihomo-ruleset/telegramip.list", "format": "plain" }
     ]

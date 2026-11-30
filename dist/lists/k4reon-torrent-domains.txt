@@ -704,7 +704,6 @@
 +.clonebits.org
 +.club-mst3k.com
 +.cmovieshd.bz
-+.cn.pcfreetime.com
 +.cnp.cx
 +.coalgirls.wakku.to
 +.cocaine.cl
@@ -3300,6 +3299,7 @@
 +.tracker.ipv6tracker.ru
 +.tracker.ixuexi.click
 +.tracker.jae.moe
++.tracker.jdx3.org
 +.tracker.k.vu
 +.tracker.kali.org
 +.tracker.kamigami.org

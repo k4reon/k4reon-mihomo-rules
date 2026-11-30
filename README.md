@@ -59,19 +59,19 @@ https://ssclash.notion.site/Mihomo-SSClash-15989188f6b48051a97fc887adea736a
 |---|---:|---:|---|
 | private | 133 | 15 | DIRECT |
 | ads | 131 | — | REJECT |
-| ru | 1887 | — | DIRECT |
+| ru | 2184 | — | DIRECT |
 | ru-classical | 11 TLD | — | DIRECT |
-| torrent | 4277 | 4 | DIRECT |
+| torrent | 4289 | 4 | DIRECT |
 | youtube | 179 | 2 | YouTube |
-| games | 952 | 65 | Games |
+| games | 954 | 65 | Games |
 | discord | 29 | 1 | Discord |
-| ai | 218 | 2 | Ai |
-| google | 1047 | 4 | DIRECT |
-| messengers | 41 | 24 | Messengers |
+| ai | 219 | 2 | Ai |
+| google | 1048 | 4 | DIRECT |
+| messengers | 41 | 19 | Messengers |
 | social | 609 | 23 | Fast |
 | custom | 28 | — | PROXY / DIRECT |
 
-Итого около 9531 доменов и 140 CIDR.
+Итого около 9844 доменов и 135 CIDR.
 
 Полные объединённые списки по каждой категории лежат в `dist/lists/`
 (`k4reon-<категория>-domains.txt` и `k4reon-<категория>-ip.txt`).
@@ -116,6 +116,11 @@ rule-providers и rules. Их можно брать целиком, а не со
   — `torrent-trackers` и `torrent-websites`;
 - [HYBB-rash/trackers_list_rule](https://github.com/HYBB-rash/trackers_list_rule)
   — публичные трекеры с IP-адресами.
+
+Для Telegram IP-диапазоны берутся из DustinWin. `Keviin Telegram.lsr`
+используется только для доменов: в его IP-списке есть широкий
+`91.108.0.0/16`, который цепляет не-Telegram адреса и может отправить
+торрент-пира в прокси.
 
 [jameszeroX/zkeen-ip](https://github.com/jameszeroX/zkeen-ip) проверен,
 но не используется: `ru` — 13.5k CIDR, которые дублируют `GEOIP,RU`,
