@@ -204,7 +204,7 @@ check_sha() {
 
 installed_ver() {
     if [ "$PM" = "apk" ]; then
-        apk list -I 2>/dev/null \
+        apk list --installed 2>/dev/null \
             | sed -n 's/^luci-theme-proton2025-\([0-9][0-9.]*\)-.*/\1/p' \
             | head -n1
     else
