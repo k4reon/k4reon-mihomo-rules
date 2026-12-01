@@ -91,10 +91,8 @@
 +.98.100.in-addr.arpa
 +.99.100.in-addr.arpa
 +.a.e.f.ip6.arpa
-+.acl4.ssr
 +.asusrouter.com
 +.b.e.f.ip6.arpa
-+.board.zash.run.place
 +.d.f.ip6.arpa
 +.dash.sing-box.app
 +.hiwifi.com
@@ -112,7 +110,6 @@
 +.miwifi.com
 +.my.router
 +.oasisauth.h3c.com
-+.p.to
 +.peiluyou.com
 +.phicomm.me
 +.plex.direct
@@ -125,9 +122,8 @@
 +.tplinkwifi.net
 +.tplogin.cn
 +.ts.net
-+.wifi.cmcc
 +.www.asusrouter.com
 +.www.miwifi.com
++.www.routerlogin.com
 +.yacd.metacubex.one
-+.zephyruso.github.io
 +.zte.home

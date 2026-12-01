@@ -46,8 +46,6 @@
 +.battlefront2.com
 +.battlefrontii.com
 +.battlelog.com
-+.battlenet.com
-+.battlenet.com.cn
 +.battleye.com
 +.bejeweledstars.com
 +.bejewled-stars.com
@@ -60,11 +58,9 @@
 +.biowarestore.com
 +.bistudio.com
 +.blackboxgames.com
-+.blizzard.cn
 +.blizzard.com
 +.blizzard.gcdn.cloudn.co.kr
 +.blizzard.nefficient.co.kr
-+.blizzardgames.cn
 +.blizzardgearstore.com
 +.blizzcon-a.akamaihd.net
 +.blox.com
@@ -73,13 +69,10 @@
 +.bluearchive.nexon.com
 +.bluestacks.com
 +.blz-contentstack.com
-+.blz.nosdn.127.net
 +.blzddist1-a.akamaihd.net
 +.blzddistkr1-a.akamaihd.net
 +.blzmedia-a.akamaihd.net
 +.blznav.akamaized.net
-+.blzstatic.cn
-+.bnet.163.com
 +.bnetcmsus-a.akamaihd.net
 +.bnetproduct-a.akamaihd.net
 +.bnetshopus.akamaized.net
@@ -103,7 +96,6 @@
 +.capitalgames.com
 +.capturingreality.com
 +.cdngarenanow-a.akamaihd.net
-+.cdp.cloud.unity3d.com
 +.cdpred.services
 +.cdprojekt.com
 +.cdprojekt.red
@@ -117,7 +109,6 @@
 +.clashroyale.com
 +.clashroyaleapp.com
 +.client-update.queniuqe.com
-+.client.hikarifield.co.jp
 +.cloudsync-prod.s3.amazonaws.com
 +.cncrivals.com
 +.commandandconquer.com
@@ -149,10 +140,8 @@
 +.deadspacegame.com
 +.demonware.net
 +.devforum-uploads.s3.dualstack.us-east-2.amazonaws.com
-+.di.res.netease.com
 +.diablo.com
 +.diablo3.com
-+.diablo3.nosdn.127.net
 +.diablo4.com
 +.diabloimmortal.com
 +.dialga.com
@@ -170,7 +159,6 @@
 +.dota2.com
 +.dota2.com.cn
 +.dota2.wmsj.cn
-+.download.hikarifield.co.jp
 +.doy2mn9upadnk.cloudfront.net
 +.dragonage.com
 +.dragonagekeep.com
@@ -183,7 +171,6 @@
 +.ea.com
 +.ea.tt.omtrdc.net
 +.eaaccess.com
-+.eaasserts-a.akamaihd.net
 +.eaassets-a.akamaihd.net
 +.eablackbox.com
 +.eac-cdn.com
@@ -254,7 +241,6 @@
 +.futunited.com
 +.gaijin.net
 +.gaijinent.com
-+.game.maj-soul.com
 +.gamebanana.com
 +.gamedownloads-rockstargames-com.akamaized.net
 +.gamepass.com
@@ -273,11 +259,6 @@
 +.garena.tw
 +.garena.vn
 +.garenanow.com
-+.gateway-cdn.maj-soul.com
-+.gateway-hw.maj-soul.com
-+.gateway-sy.catmjstudio.com
-+.gateway-sy.maj-soul.com
-+.gateway-v2.maj-soul.com
 +.geforce.com
 +.genshinimpact.com
 +.ghostgames.com
@@ -291,7 +272,6 @@
 +.gog-statics.com
 +.gog.com
 +.gog.qtlglb.com
-+.gog.salesmanago.com
 +.gogalaxy.com
 +.gooblox.com
 +.gpstatic.com
@@ -301,9 +281,6 @@
 +.hayday.com
 +.haydaygame.com
 +.hb.imgix.net
-+.hearthstone.nosdn.127.net
-+.helpshift.com
-+.heroes.nos.netease.com
 +.heroesofdragonage.com
 +.heroesofthestorm.com
 +.highmoonstudios.com
@@ -319,7 +296,6 @@
 +.humblebundle.com
 +.hutpromos.com
 +.hyprsense.com
-+.img-prod-cms-rt-microsoft-com.akamaized.net
 +.industrialtoys.com
 +.infinityward.com
 +.instituteofwar.org
@@ -348,10 +324,6 @@
 +.kraftonde.com
 +.kyurem.com
 +.lazer.ppy.sh
-+.lb-cdn.maj-soul.com
-+.lb-hw.maj-soul.com
-+.lb-sy.maj-soul.com
-+.lb-v2.maj-soul.com
 +.lcsmerch.com
 +.leaguehighschool.com
 +.leagueoflegends.ca
@@ -371,8 +343,6 @@
 +.limbuscompany.global
 +.limbuscompanyapi.com
 +.limbuscompanycdn.org
-+.login.live.com
-+.logincdn.msauth.net
 +.lol-europe.com
 +.lolclub.org
 +.lolespor.com
@@ -395,7 +365,6 @@
 +.maddenseason.info
 +.maddenseason.net
 +.maddenseason.org
-+.majsoul-hk-client.cn-hongkong.log.aliyuncs.com
 +.makearmanotwar.com
 +.marioandluigidreamteam.com
 +.mariobroswii.com
@@ -429,7 +398,6 @@
 +.modrinth.com
 +.mojang.com
 +.molesports.com
-+.msgamestudios.com
 +.muvluv-girls-garden.com
 +.mysims.com
 +.mysimsracing.com
@@ -480,7 +448,6 @@
 +.nintendo.co.uk
 +.nintendo.co.za
 +.nintendo.com
-+.nintendo.com.au
 +.nintendo.com.hk
 +.nintendo.com.pt
 +.nintendo.de
@@ -490,7 +457,6 @@
 +.nintendo.fi
 +.nintendo.fr
 +.nintendo.it
-+.nintendo.jp
 +.nintendo.net
 +.nintendo.nl
 +.nintendo.no
@@ -510,7 +476,6 @@
 +.nintendoswitch.com.cn
 +.nintendoswitch.net
 +.nintendoswitchtogether.com
-+.nintendowifi.net
 +.nintendowii.com
 +.notify.ppy.sh
 +.noxygames.com
@@ -525,10 +490,8 @@
 +.origin-a.akamaihd.net
 +.origin.com
 +.origin.tv
-+.originasserts.akamaized.net
 +.orithegame.com
 +.osu.ppy.sh
-+.overwatch.nosdn.127.net
 +.overwolf.com
 +.pandanet-igs.com
 +.papermc.io
@@ -632,7 +595,6 @@
 +.riotgames.jp
 +.riotgames.net
 +.riotgames.tv
-+.riotgames.zendesk.com
 +.riotpin.com
 +.riotpoints.com
 +.ro-blox.com
@@ -679,7 +641,6 @@
 +.rtm.tnt-ea.com
 +.ruinedking.com
 +.s.team
-+.sc2.nosdn.127.net
 +.seagroup.com
 +.seaofsolitude.com
 +.seeurlpcl.com
@@ -703,7 +664,6 @@
 +.snkesports.com
 +.snkplaymore.info
 +.solidstate.com
-+.sony.com
 +.sonyentertainmentnetwork.com
 +.spearhead.kr
 +.spectator.ppy.sh
@@ -750,7 +710,6 @@
 +.steamcommunity.com
 +.steamconnecttest.com
 +.steamcontent.com
-+.steamcontent.tnkjmec.com
 +.steamdb.info
 +.steamdeck.com
 +.steamgames.com
@@ -764,7 +723,6 @@
 +.steampowered.com
 +.steampowered.com.8686c.com
 +.steamserver.net
-+.steamstat.us
 +.steamstatic.com
 +.steamstatic.com.8686c.com
 +.steamstore-a.akamaihd.net
@@ -775,7 +733,6 @@
 +.steamvideo-a.akamaihd.net
 +.stellasora.global
 +.stellasora.jp
-+.store-images.s-microsoft.com
 +.supercell.com
 +.supercell.helpshift.com
 +.supercell.net
@@ -905,8 +862,6 @@
 +.worldofwarships.com
 +.worldseriesofwarzone.com
 +.wotblitz.com
-+.wow.nosdn.127.net
-+.wowchina.com
 +.wowsblitz.com
 +.wplace.live
 +.wtmobile.com
@@ -919,7 +874,6 @@
 +.xbox360.eu
 +.xbox360.org
 +.xboxab.com
-+.xboxab.net
 +.xboxgamepass.com
 +.xboxgamestudios.com
 +.xboxlive.cn
@@ -928,7 +882,6 @@
 +.xboxone.com
 +.xboxone.eu
 +.xboxplayanywhere.com
-+.xboxservice.com
 +.xboxservices.com
 +.xboxstudios.com
 +.xbx.lv
