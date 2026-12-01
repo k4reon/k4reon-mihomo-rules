@@ -9,7 +9,8 @@
 #    3) включает брендинг входа: логотип + название k4reon.com;
 #    4) применяет оформление: тёмная тема, оранжевый акцент,
 #       анимация circuit, без фонового узора;
-#    5) переключает LuCI на тему и перезапускает rpcd/uhttpd.
+#    5) переключает LuCI на тему и перезапускает rpcd/uhttpd;
+#    6) ставит слой виджетов k4reon (сервисы + температура).
 #
 #  Запуск (дальше скрипт спросит):
 #    sh install-theme.sh
@@ -69,6 +70,12 @@ IPK_SHA="10916edb1cdfb1eb3d56b0e069d7bd267352e274ea8d142de4500ba38532796d"
 LOGO_PATH="docs/images/login-logo.png"
 LOGO_SHA="a34c8d64f9119d96455d7118eb976568453fdd894ee7e8000d88dcdcfdbd502a"
 LOGO_NAME="k4reon.com"
+
+WIDGETS_BASE="$JSD_BASE/third_party/proton2025-widgets"
+WIDGETS_LOADER_SHA="0ab3366e83b05f44e729f761237ae455569751bf756ba7eb201f0c40891f385b"
+WIDGETS_CSS_SHA="2f0e8c38e2e0fce194cfe2e593acbcc6ee7e65d8d6c70c993f694a56a3208501"
+WIDGETS_TRANS_SHA="b1fea557010509d633daf8ec32dfb71d2b79ac2ca064dcb5aa0f7c5b513875ea"
+WIDGETS_JS_SHA="819a1b0e5dc417b93106c17ac48873b967df186d5c6f92af76f802be19e74c02"
 
 [ -f /etc/openwrt_release ] || die "не похоже на OpenWrt."
 [ "$(id -u)" = "0" ] || [ "$DRY_RUN" -eq 1 ] || [ "$STATUS_ONLY" -eq 1 ] \
@@ -250,6 +257,12 @@ show_status() {
 
     say "  акцент: $(uci -q get proton2025.settings.accent 2>/dev/null || echo '-')"
     say "  анимация входа: $(uci -q get proton2025.settings.login_animation 2>/dev/null || echo '-')"
+    if [ -f /www/luci-static/proton2025/services-widget.js ] \
+       && grep -q 'k4reon-widgets-loader.js' /usr/share/ucode/luci/template/themes/proton2025/footer.ut 2>/dev/null; then
+        say "  виджеты k4reon: установлены"
+    else
+        say "  виджеты k4reon: не установлены"
+    fi
     say ""
 }
 
@@ -290,6 +303,72 @@ install_theme() {
     fi
     rm -f "$tmp"
     say "Пакет установлен."
+}
+
+# ---------------- виджеты k4reon ---------------------------------
+
+install_widgets() {
+    say ""
+    say "Установка виджетов k4reon..."
+    if [ "$DRY_RUN" -eq 1 ]; then
+        say "[dry-run] скачать services-widget.js, translations, CSS и loader"
+        say "[dry-run] включить загрузчик в footer.ut темы Proton2025"
+        return 0
+    fi
+
+    theme_dir="/www/luci-static/proton2025"
+    [ -d "$theme_dir" ] || { say "Каталог темы не найден: $theme_dir"; return 1; }
+
+    tmp="/tmp/k4reon-widgets"
+    rm -rf "$tmp"
+    mkdir -p "$tmp"
+
+    download "$tmp/k4reon-widgets-loader.js" \
+        "$WIDGETS_BASE/k4reon-widgets-loader.js" \
+        "$RAW_BASE/third_party/proton2025-widgets/k4reon-widgets-loader.js" \
+        "$REPO/raw/main/third_party/proton2025-widgets/k4reon-widgets-loader.js" \
+        || { say "Не удалось скачать widget loader."; return 1; }
+    check_sha "$tmp/k4reon-widgets-loader.js" "$WIDGETS_LOADER_SHA"
+
+    download "$tmp/k4reon-widgets.css" \
+        "$WIDGETS_BASE/k4reon-widgets.css" \
+        "$RAW_BASE/third_party/proton2025-widgets/k4reon-widgets.css" \
+        "$REPO/raw/main/third_party/proton2025-widgets/k4reon-widgets.css" \
+        || { say "Не удалось скачать widget CSS."; return 1; }
+    check_sha "$tmp/k4reon-widgets.css" "$WIDGETS_CSS_SHA"
+
+    download "$tmp/k4reon-widget-translations.js" \
+        "$WIDGETS_BASE/k4reon-widget-translations.js" \
+        "$RAW_BASE/third_party/proton2025-widgets/k4reon-widget-translations.js" \
+        "$REPO/raw/main/third_party/proton2025-widgets/k4reon-widget-translations.js" \
+        || { say "Не удалось скачать переводы виджетов."; return 1; }
+    check_sha "$tmp/k4reon-widget-translations.js" "$WIDGETS_TRANS_SHA"
+
+    download "$tmp/services-widget.js" \
+        "$WIDGETS_BASE/services-widget.js" \
+        "$RAW_BASE/third_party/proton2025-widgets/services-widget.js" \
+        "$REPO/raw/main/third_party/proton2025-widgets/services-widget.js" \
+        || { say "Не удалось скачать services-widget.js."; return 1; }
+    check_sha "$tmp/services-widget.js" "$WIDGETS_JS_SHA"
+
+    cp "$tmp/k4reon-widgets-loader.js" "$theme_dir/" || return 1
+    cp "$tmp/k4reon-widgets.css" "$theme_dir/" || return 1
+    cp "$tmp/k4reon-widget-translations.js" "$theme_dir/" || return 1
+    cp "$tmp/services-widget.js" "$theme_dir/" || return 1
+    rm -rf "$tmp"
+
+    footer="/usr/share/ucode/luci/template/themes/proton2025/footer.ut"
+    if [ -f "$footer" ] && ! grep -q 'k4reon-widgets-loader.js' "$footer"; then
+        cp "$footer" "$footer.k4reon.bak" 2>/dev/null || true
+        awk -v line='<script src="{{ media }}/k4reon-widgets-loader.js?v=1" defer></script>' '
+            /<\/body>/ { print line }
+            { print }
+        ' "$footer" > "$footer.new" && mv "$footer.new" "$footer" \
+            || { say "Не удалось включить загрузчик виджетов в footer.ut."; return 1; }
+    fi
+
+    say "Виджеты установлены."
+    return 0
 }
 
 # ---------------- брендинг ---------------------------------------
@@ -391,6 +470,7 @@ fi
 
 if [ "$ASSUME_YES" -eq 1 ] || [ "$DRY_RUN" -eq 1 ]; then
     install_theme
+    install_widgets || say "  (виджеты не установлены)"
     apply_branding || exit 1
     activate_theme
     say ""
@@ -423,6 +503,7 @@ while :; do
     case "$choice" in
         ""|1)
             install_theme
+            install_widgets || say "  (виджеты не установлены)"
             apply_branding || continue
             activate_theme
             say ""
