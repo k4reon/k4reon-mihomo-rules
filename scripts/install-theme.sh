@@ -52,16 +52,19 @@ done
 
 # ---------------- настройки зеркала ------------------------------
 
-THEME_VER="1.4.5"
+THEME_VER="1.4.6"
+THEME_TAG="v1.4.6"
+THEME_VERSION_CHECKED=0
+THEME_REPO="ChesterGoodiny/luci-theme-proton2025"
 REPO="https://github.com/k4reon/k4reon-mihomo-rules"
 RAW_BASE="https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main"
 JSD_BASE="https://cdn.jsdelivr.net/gh/k4reon/k4reon-mihomo-rules@main"
-UPSTREAM="https://github.com/ChesterGoodiny/luci-theme-proton2025/releases/download/v1.4.5"
+UPSTREAM="https://github.com/ChesterGoodiny/luci-theme-proton2025/releases/download/v1.4.6"
 
-APK_FILE="luci-theme-proton2025-1.4.5-r1.apk"
-IPK_FILE="luci-theme-proton2025_1.4.5_all.ipk"
-APK_SHA="b54c41f364adb35f40e4b813f22e06d0ac6f369746adf81f20a5003001533941"
-IPK_SHA="e7ea52058a59c4ec7a026f40b200e9e0ce54ae8c61df53e0cc3464375f6ca419"
+APK_FILE="luci-theme-proton2025-1.4.6-r1.apk"
+IPK_FILE="luci-theme-proton2025_1.4.6_all.ipk"
+APK_SHA="1f7ec321e84e67b8ca990df31353331d220be6e6dcc35c430a20d49ed5ff72b3"
+IPK_SHA="10916edb1cdfb1eb3d56b0e069d7bd267352e274ea8d142de4500ba38532796d"
 
 LOGO_PATH="docs/images/login-logo.png"
 LOGO_SHA="a34c8d64f9119d96455d7118eb976568453fdd894ee7e8000d88dcdcfdbd502a"
@@ -107,8 +110,94 @@ download() {
     return 1
 }
 
+fetch_meta() {
+    # fetch_meta <url> [<url> ...] -> stdout
+    # Короткие таймауты: это только проверка версии.
+    for url in "$@"; do
+        for tool in curl wget uclient-fetch; do
+            case "$tool" in
+                curl)          command -v curl >/dev/null 2>&1 || continue ;;
+                wget)          command -v wget >/dev/null 2>&1 || continue ;;
+                uclient-fetch) command -v uclient-fetch >/dev/null 2>&1 || continue ;;
+            esac
+            out="$(
+                unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+                case "$tool" in
+                    curl)          curl -fsSL --connect-timeout 5 --max-time 10 "$url" 2>/dev/null ;;
+                    wget)          wget -q -T 10 -O - "$url" 2>/dev/null ;;
+                    uclient-fetch) uclient-fetch -q -T 10 -O - "$url" 2>/dev/null ;;
+                esac
+            )" || out=""
+            if [ -n "$out" ]; then
+                printf '%s' "$out"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
+set_pkg_vars() {
+    if [ "$PM" = "apk" ]; then
+        PKG_FILE="$APK_FILE"
+        PKG_SHA="$APK_SHA"
+    else
+        PKG_FILE="$IPK_FILE"
+        PKG_SHA="$IPK_SHA"
+    fi
+}
+
+resolve_theme_version() {
+    # Узнаём последнюю версию темы через releases/latest, без лимита API.
+    [ "$THEME_VERSION_CHECKED" -eq 1 ] && return 0
+    THEME_VERSION_CHECKED=1
+
+    latest=""
+    if command -v curl >/dev/null 2>&1; then
+        final="$(curl -sIL --connect-timeout 5 --max-time 10 \
+            -o /dev/null -w '%{url_effective}' \
+            "https://github.com/$THEME_REPO/releases/latest" 2>/dev/null)" || final=""
+        case "$final" in
+            */tag/v[0-9]*) latest="${final##*/tag/}" ;;
+        esac
+    fi
+
+    if [ -z "$latest" ]; then
+        meta="$(fetch_meta "https://api.github.com/repos/$THEME_REPO/releases/latest")" || meta=""
+        latest="$(printf '%s' "$meta" \
+            | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+            | head -n1)"
+    fi
+
+    case "$latest" in
+        v[0-9]*) ;;
+        *)
+            say "  не удалось проверить последнюю версию темы — использую $THEME_VER"
+            return 0
+            ;;
+    esac
+
+    THEME_TAG="$latest"
+    THEME_VER="${latest#v}"
+    UPSTREAM="https://github.com/$THEME_REPO/releases/download/$THEME_TAG"
+    APK_FILE="luci-theme-proton2025-$THEME_VER-r1.apk"
+    IPK_FILE="luci-theme-proton2025_${THEME_VER}_all.ipk"
+
+    case "$THEME_VER" in
+        1.4.5) APK_SHA="b54c41f364adb35f40e4b813f22e06d0ac6f369746adf81f20a5003001533941"
+               IPK_SHA="e7ea52058a59c4ec7a026f40b200e9e0ce54ae8c61df53e0cc3464375f6ca419" ;;
+        1.4.6) APK_SHA="1f7ec321e84e67b8ca990df31353331d220be6e6dcc35c430a20d49ed5ff72b3"
+               IPK_SHA="10916edb1cdfb1eb3d56b0e069d7bd267352e274ea8d142de4500ba38532796d" ;;
+        *)     APK_SHA=""
+               IPK_SHA="" ;;
+    esac
+
+    set_pkg_vars
+}
+
 check_sha() {
     # check_sha <file> <expected>
+    [ -n "$2" ] || { say "sha256: для этой версии не задан — проверка пропущена"; return 0; }
     actual="$(sha256sum "$1" 2>/dev/null | awk '{print $1}')"
     [ "$actual" = "$2" ] || die "не совпала контрольная сумма: $1"
 }
@@ -167,6 +256,7 @@ show_status() {
 # ---------------- установка пакета -------------------------------
 
 install_theme() {
+    resolve_theme_version
     say ""
     ver="$(installed_ver)"
     if [ "$ver" = "$THEME_VER" ]; then
