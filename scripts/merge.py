@@ -103,6 +103,33 @@ def normalize_cidr(value):
     return str(net)
 
 
+def load_excludes(group, kind):
+    """Optional rules/<group>/<kind>-exclude.txt.
+
+    Entries listed there are removed from the merged set. For ipcidr a found
+    network is dropped when it is fully inside an excluded network, so a bad
+    parent range also filters narrower leftovers from upstream lists.
+    """
+    name = "domains-exclude.txt" if kind == "domain" else "ipcidr-exclude.txt"
+    path = os.path.join(ROOT, "rules", group, name)
+    if not os.path.exists(path):
+        return set(), []
+    domains, nets = set(), []
+    for line in open(path, encoding="utf-8"):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if kind == "domain":
+            d = normalize_domain(line)
+            if d:
+                domains.add(d)
+        else:
+            c = normalize_cidr(line)
+            if c:
+                nets.append(ipaddress.ip_network(c))
+    return domains, nets
+
+
 def parse_plain(text, kind):
     for line in text.splitlines():
         line = line.strip()
@@ -212,6 +239,18 @@ def collect(group, cfg, kind):
             val = normalize_domain(item, use_deny=False) if kind == "domain" else normalize_cidr(item)
             if val:
                 found.add(val)
+
+    ex_domains, ex_nets = load_excludes(group, kind)
+    if kind == "domain":
+        if ex_domains:
+            found -= ex_domains
+    elif ex_nets:
+        before = len(found)
+        found = {c for c in found
+                 if not any(ipaddress.ip_network(c).subnet_of(n) for n in ex_nets)}
+        removed = before - len(found)
+        if removed:
+            print(f"  [{group}] {kind}: excluded {removed}")
 
     if not found:
         return 0

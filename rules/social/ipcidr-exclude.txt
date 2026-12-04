@@ -1,0 +1,16 @@
+# CIDRs removed from the merged social IP list.
+# Source: Keviin560 Shunt_Rules Facebook.lsr (polluted with non-Facebook nets).
+
+# Google: covers mtalk.google.com (FCM push) and Google Play.
+# Was matched by k4reon-social-ip and proxied, breaking push notifications.
+108.177.8.0/21
+
+# AWS one-offs that are not Facebook at all.
+3.123.36.126
+35.157.215.84
+35.157.217.255
+52.58.209.134
+54.162.243.80
+54.173.34.141
+54.235.23.242
+54.93.124.31

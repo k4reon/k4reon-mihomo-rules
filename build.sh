@@ -73,7 +73,7 @@ done
 
 # --- 4. copy classical rule files ---
 find "$ROOT/rules" -mindepth 2 -maxdepth 2 -type f -name '*.txt' \
-  ! -name 'domains.txt' ! -name 'ipcidr.txt' | while read -r f; do
+  ! -name 'domains.txt' ! -name 'ipcidr.txt' ! -name '*-exclude.txt' | while read -r f; do
     g="$(basename "$(dirname "$f")")"
     cp "$f" "$DIST/k4reon-$g-$(basename "$f")"
   done

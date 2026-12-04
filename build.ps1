@@ -62,7 +62,7 @@ Get-ChildItem $build -Filter '*-ip.txt' | ForEach-Object {
 Get-ChildItem (Join-Path $root 'rules') -Directory | ForEach-Object {
     $group = $_.Name
     Get-ChildItem $_.FullName -Filter '*.txt' | Where-Object {
-        $_.Name -notin @('domains.txt', 'ipcidr.txt')
+        $_.Name -notin @('domains.txt', 'ipcidr.txt') -and $_.Name -notlike '*-exclude.txt'
     } | ForEach-Object {
         Copy-Item $_.FullName (Join-Path $dist "k4reon-$group-$($_.Name)") -Force
     }
