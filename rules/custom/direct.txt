@@ -28,6 +28,11 @@ DOMAIN-SUFFIX,hdreskan47.kinozo.cam
 DOMAIN-SUFFIX,southwindairlines.com
 DOMAIN-SUFFIX,flightradar24.com
 
+# GGSel (RU store): ggsel.net is caught by GEOIP,RU, but img.ggsel.net
+# resolves to Yandex CDN (188.72.103.4) and fell through to MATCH,AUTO,
+# so images and CSS were loaded through the proxy and did not render.
+DOMAIN-SUFFIX,ggsel.net
+
 # AnyDesk: удалённое управление должно идти напрямую.
 # anydesk.com покрывает net.anydesk.com, relay-*.net.anydesk.com,
 # boot-01/boot-02.net.anydesk.com, relays.net.anydesk.com, download.anydesk.com.
