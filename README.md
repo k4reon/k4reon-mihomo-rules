@@ -68,10 +68,10 @@ https://ssclash.notion.site/Mihomo-SSClash-15989188f6b48051a97fc887adea736a
 | ai | 219 | 2 | Ai |
 | google | 1048 | 4 | DIRECT |
 | messengers | 41 | 19 | Messengers |
-| social | 609 | 23 | Fast |
+| social | 609 | 14 | Fast |
 | custom | 28 | — | PROXY / DIRECT |
 
-Итого около 9844 доменов и 135 CIDR.
+Итого около 9844 доменов и 126 CIDR.
 
 Полные объединённые списки по каждой категории лежат в `dist/lists/`
 (`k4reon-<категория>-domains.txt` и `k4reon-<категория>-ip.txt`).
