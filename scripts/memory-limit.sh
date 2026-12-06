@@ -124,6 +124,15 @@ else
     REC_DETAIL="Памяти мало: mihomo может занимать её заметную часть."
 fi
 
+# Совет должен учитывать уже применённые значения, а не только объём ОЗУ.
+if [ "$CUR_GOGC" = "$GOGC_VALUE" ] && [ "$CUR_LIMIT" = "$GOMEMLIMIT_VALUE" ]; then
+    REC_SHORT="уже настроено"
+    REC_DETAIL="Заданы рекомендуемые GOGC=$GOGC_VALUE и GOMEMLIMIT=$GOMEMLIMIT_VALUE — менять не нужно."
+elif [ -n "$CUR_GOGC" ] || [ -n "$CUR_LIMIT" ]; then
+    REC_SHORT="уже задано, можно изменить"
+    REC_DETAIL="Сейчас GOGC=${CUR_GOGC:-—}, GOMEMLIMIT=${CUR_LIMIT:-—}; рекомендуемые — $GOGC_VALUE / $GOMEMLIMIT_VALUE."
+fi
+
 # ---- изменение ---------------------------------------------------
 
 build_new() {
