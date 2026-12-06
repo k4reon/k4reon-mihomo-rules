@@ -61,15 +61,15 @@ https://ssclash.notion.site/Mihomo-SSClash-15989188f6b48051a97fc887adea736a
 | ads | 131 | — | REJECT |
 | ru | 2161 | — | DIRECT |
 | ru-classical | 11 TLD | — | DIRECT |
-| torrent | 3889 | 4 | DIRECT |
+| torrent | 3890 | 4 | DIRECT |
 | youtube | 179 | 2 | YouTube |
 | games | 900 | 65 | Games |
 | discord | 29 | 1 | Discord |
-| ai | 224 | 2 | Ai |
+| ai | 223 | 2 | Ai |
 | google | 699 | 2 | DIRECT |
 | messengers | 41 | 19 | Messengers |
 | social | 590 | 14 | Fast |
-| custom | 32 | — | PROXY / DIRECT |
+| custom | 31 | — | PROXY / DIRECT |
 
 Итого около 9000 доменов и 124 CIDR.
 
