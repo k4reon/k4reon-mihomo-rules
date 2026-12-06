@@ -1309,7 +1309,6 @@
 +.hgzone.ro
 +.hhanclub.top
 +.hi10anime.com
-+.hidden.torrentonline.cc
 +.high-def.virtualplace.ro
 +.highspeedtorrents.org
 +.hitpt.com
@@ -2527,6 +2526,7 @@
 +.stairs.lat
 +.stanthecaddy.com
 +.starshare.ro
++.static.nyap2p.com
 +.stmusic.org
 +.storethefiles.net
 +.streamhub.unblckd.bet
@@ -3263,6 +3263,7 @@
 +.tracker.ex.ua
 +.tracker.farted.net
 +.tracker.fastdownload.xyz
++.tracker.fastpeer.top
 +.tracker.filemail.com
 +.tracker.filepit.to
 +.tracker.files.fm
@@ -3553,6 +3554,7 @@
 +.twistedtorrents.com
 +.twisty-mistys.com
 +.twitth.com
++.tycho.sytes.net
 +.tzaba.tv
 +.tzntorrents.info
 +.u-torrents.ro
