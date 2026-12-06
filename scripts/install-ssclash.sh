@@ -555,6 +555,48 @@ ask_confirm_word() {
     esac
 }
 
+ask_remove_scope() {
+    # Спросить, что удалять. Итог в REMOVE_SCOPE:
+    #   0 — клиент, профили и настройки (ядро остаётся), 1 — всё, 2 — отмена.
+    REMOVE_SCOPE=0
+    say "Что удалить?"
+    say "  1) клиент, профили и настройки — ядро Mihomo останется"
+    say "  2) всё — клиент, ядро, профили и настройки ($CLASH_DIR)"
+    say "  0) отмена"
+    while :; do
+        printf 'Выбор: '
+        read ans
+        case "$ans" in
+            1) REMOVE_SCOPE=0; return 0 ;;
+            2) REMOVE_SCOPE=1; return 0 ;;
+            0|"") REMOVE_SCOPE=2; return 0 ;;
+            *) say "Введите 1, 2 или 0." ;;
+        esac
+    done
+}
+
+choose_remove_scope() {
+    # Учитывает --purge, --dry-run и неинтерактивный запуск.
+    REMOVE_SCOPE=0
+    if [ "$PURGE" -eq 1 ]; then
+        REMOVE_SCOPE=1
+        if [ "$DRY_RUN" -eq 0 ] && ! ask_confirm_word "Удалить $CLASH_DIR (ядро, профили, настройки)? Введите yes: "; then
+            REMOVE_SCOPE=2
+        fi
+        return 0
+    fi
+    [ "$DRY_RUN" -eq 1 ] && return 0
+    if [ -t 0 ]; then
+        ask_remove_scope
+        if [ "$REMOVE_SCOPE" -eq 1 ] && ! ask_confirm_word "Удалить $CLASH_DIR (ядро, профили, настройки)? Введите yes: "; then
+            REMOVE_SCOPE=2
+        fi
+    elif [ "$ASSUME_YES" -eq 0 ]; then
+        say "Неинтерактивный режим: добавьте --yes (и --purge, чтобы удалить $CLASH_DIR)."
+        REMOVE_SCOPE=2
+    fi
+}
+
 mem_available_mb() {
     awk '/^MemAvailable:/ { printf "%d", $2/1024; exit }' /proc/meminfo 2>/dev/null
 }
@@ -569,6 +611,30 @@ cleanup_cache() {
     rm -f "$CLASH_DIR/cache.db" 2>/dev/null
     rm -rf "$CLASH_DIR/rule-providers" "$CLASH_DIR/proxy-providers" 2>/dev/null
     say "  кэш очищен"
+}
+
+keep_only_core() {
+    # Удалить из /opt/clash всё (профили, config.yaml, настройки, кэш),
+    # оставив только ядро Mihomo. Перемещение внутри той же ФС, без копии.
+    [ -d "$CLASH_DIR" ] || return 0
+    keep="$CLASH_DIR/.clash.keep"
+    if [ -f "$CLASH_BIN" ]; then
+        mv "$CLASH_BIN" "$keep" 2>/dev/null || {
+            say "  не удалось сохранить ядро — $CLASH_DIR оставлен как есть."
+            return 1
+        }
+    fi
+    for entry in "$CLASH_DIR"/* "$CLASH_DIR"/.[!.]* "$CLASH_DIR"/..?*; do
+        [ -e "$entry" ] || continue
+        [ "$entry" = "$keep" ] && continue
+        rm -rf "$entry" 2>/dev/null
+    done
+    if [ -f "$keep" ]; then
+        mkdir -p "$CLASH_DIR/bin"
+        mv "$keep" "$CLASH_BIN"
+        chmod 755 "$CLASH_BIN" 2>/dev/null || true
+    fi
+    return 0
 }
 
 free_mb() {
@@ -1301,14 +1367,19 @@ remove_go() {
     fi
     say ""
     say "ВНИМАНИЕ: будет удалён SSClash-Go (клиент и служба)."
-    say "Конфиг /opt/clash не затрагивается."
-    if [ "$DRY_RUN" -eq 0 ] && ! ask_confirm_word "Удалить SSClash-Go? Введите yes: "; then
+    choose_remove_scope
+    if [ "$REMOVE_SCOPE" -eq 2 ]; then
         say "Отменено."
         return 1
     fi
 
     if [ "$DRY_RUN" -eq 1 ]; then
-        say "[dry-run] остановить и удалить /etc/init.d/ssclash и /opt/clash/bin/ssclash"
+        say "[dry-run] остановить службу, удалить /etc/init.d/ssclash и /opt/clash/bin/ssclash"
+        if [ "$REMOVE_SCOPE" -eq 1 ]; then
+            say "[dry-run] удалить $CLASH_DIR целиком (ядро, профили, настройки)"
+        else
+            say "[dry-run] удалить профили и настройки из $CLASH_DIR, ядро Mihomo оставить"
+        fi
         return 0
     fi
 
@@ -1317,19 +1388,12 @@ remove_go() {
     rm -f /etc/init.d/ssclash /opt/clash/bin/ssclash
     say "SSClash-Go удалён."
 
-    if [ -d "$CLASH_DIR" ]; then
-        if [ "$PURGE" -eq 1 ]; then
-            rm -rf "$CLASH_DIR"
-            say "Каталог /opt/clash удалён (--purge)."
-        elif [ -t 0 ]; then
-            if ask_confirm_word "Удалить /opt/clash (конфиг, профили, ядро)? Введите yes: "; then
-                rm -rf "$CLASH_DIR"
-                say "Каталог /opt/clash удалён."
-            else
-                say "Каталог /opt/clash оставлен."
-            fi
-        else
-            say "Каталог /opt/clash оставлен (удалить: --purge)."
+    if [ "$REMOVE_SCOPE" -eq 1 ]; then
+        rm -rf "$CLASH_DIR"
+        say "Каталог $CLASH_DIR удалён."
+    elif [ -d "$CLASH_DIR" ]; then
+        if keep_only_core; then
+            say "Профили и настройки удалены, ядро Mihomo сохранено: $CLASH_BIN"
         fi
     fi
     cleanup_cache
@@ -1506,15 +1570,20 @@ remove_ss4() {
         return 0
     fi
     say ""
-    say "ВНИМАНИЕ: будет удалён пакет luci-app-ssclash и init-скрипт."
-    say "Конфиг /opt/clash не затрагивается."
-    if [ "$DRY_RUN" -eq 0 ] && ! ask_confirm_word "Удалить SSClash 4? Введите yes: "; then
+    say "ВНИМАНИЕ: будет удалён SSClash 4 (пакет и init-скрипт)."
+    choose_remove_scope
+    if [ "$REMOVE_SCOPE" -eq 2 ]; then
         say "Отменено."
         return 1
     fi
 
     if [ "$DRY_RUN" -eq 1 ]; then
         say "[dry-run] остановить службу и удалить luci-app-ssclash"
+        if [ "$REMOVE_SCOPE" -eq 1 ]; then
+            say "[dry-run] удалить $CLASH_DIR целиком (ядро, профили, настройки)"
+        else
+            say "[dry-run] удалить профили и настройки из $CLASH_DIR, ядро Mihomo оставить"
+        fi
         return 0
     fi
 
@@ -1531,19 +1600,12 @@ remove_ss4() {
     /etc/init.d/uhttpd reload >/dev/null 2>&1 || true
     say "SSClash 4 удалён."
 
-    if [ -d "$CLASH_DIR" ]; then
-        if [ "$PURGE" -eq 1 ]; then
-            rm -rf "$CLASH_DIR"
-            say "Каталог /opt/clash удалён (--purge)."
-        elif [ -t 0 ]; then
-            if ask_confirm_word "Удалить /opt/clash (конфиг, профили, ядро)? Введите yes: "; then
-                rm -rf "$CLASH_DIR"
-                say "Каталог /opt/clash удалён."
-            else
-                say "Каталог /opt/clash оставлен."
-            fi
-        else
-            say "Каталог /opt/clash оставлен (удалить: --purge)."
+    if [ "$REMOVE_SCOPE" -eq 1 ]; then
+        rm -rf "$CLASH_DIR"
+        say "Каталог $CLASH_DIR удалён."
+    elif [ -d "$CLASH_DIR" ]; then
+        if keep_only_core; then
+            say "Профили и настройки удалены, ядро Mihomo сохранено: $CLASH_BIN"
         fi
     fi
     cleanup_cache
