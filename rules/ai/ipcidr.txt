@@ -1,3 +1,6 @@
 # Google AI IP ranges used by Gemini (checked before Google IP -> DIRECT).
-74.125.250.0/24
+# 74.125.250.0/24 is NOT here: it holds stun.l.google.com (74.125.250.129)
+# and stun1..4, so matching it sent WebRTC STUN through the Ai proxy and
+# broke calls. Video traffic for that /24 is now handled by google-ip
+# (74.125.0.0/16), which is DIRECT; Gemini itself resolves outside it.
 142.250.82.0/24
