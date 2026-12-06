@@ -33,9 +33,6 @@ DOMAIN-SUFFIX,flightradar24.com
 # so images and CSS were loaded through the proxy and did not render.
 DOMAIN-SUFFIX,ggsel.net
 
-# YCLIENTS (RU booking service): keep the site and all subdomains direct.
-DOMAIN-SUFFIX,yclients.com
-
 # AnyDesk: удалённое управление должно идти напрямую.
 # anydesk.com покрывает net.anydesk.com, relay-*.net.anydesk.com,
 # boot-01/boot-02.net.anydesk.com, relays.net.anydesk.com, download.anydesk.com.
