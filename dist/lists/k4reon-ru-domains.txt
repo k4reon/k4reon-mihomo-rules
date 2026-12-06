@@ -78,9 +78,6 @@
 +.alfabank.st
 +.alfadirect.ru
 +.algoritmika.org
-+.alice.yandex.net
-+.alice.yandex.ru
-+.alicepro.yandex.ru
 +.altai-republic.ru
 +.altai.ru
 +.altaiobr04.ru
@@ -110,7 +107,6 @@
 +.arabicrt.ru
 +.arbitr.ru
 +.arctic.ru
-+.arenda.yandex.ru
 +.aresbank.ru
 +.arkhangelsk.ru
 +.armawir.ru
@@ -166,7 +162,6 @@
 +.bank-arzamas.ru
 +.bank-credit-suisse-moscow.ru
 +.bank-hlynov.ru
-+.bank.yandex.ru
 +.bank131.com
 +.bank131.ru
 +.bankermak.ru
@@ -209,7 +204,6 @@
 +.bfa.ru
 +.bga32.ru
 +.bget.ru
-+.bilet.nspk.ru
 +.bimsaas.ru
 +.bir.ru
 +.bitrix.info
@@ -440,9 +434,7 @@
 +.edadeal.ru
 +.edu-74.ru
 +.edu.ru
-+.edu.tinkoff.ru
 +.edu22.info
-+.education.tbank.ru
 +.efbank.ru
 +.efin.ru
 +.egais.ru
@@ -457,7 +449,6 @@
 +.elkurultay.ru
 +.emb.ru
 +.emias.info
-+.emias.mos.ru
 +.emias.ru
 +.energobank.ru
 +.energotransbank.com
@@ -503,7 +494,6 @@
 +.fedsfm.ru
 +.ferra.ru
 +.finambank.ru
-+.finance.ozon.ru
 +.finstarbank.ru
 +.finuslugi.ru
 +.fipi.ru
@@ -575,7 +565,6 @@
 +.gorodpay.ru
 +.gorodperm.ru
 +.gorzdrav.org
-+.gorzdrav.spb.ru
 +.gosdolgi.ru
 +.goskey.ru
 +.gosnadzor.ru
@@ -701,9 +690,6 @@
 +.insideok.ru
 +.internet.ru
 +.investpay.ru
-+.ip.mail.ru
-+.ipv4-internet.yandex.net
-+.ipv6-internet.yandex.net
 +.irk.ru
 +.irkobl.ru
 +.irkutsk.ru
@@ -831,7 +817,6 @@
 +.khv.ru
 +.killercb.ru
 +.kinescopecdn.net
-+.kinopoisk-ru.clstorage.net
 +.kinopoisk.ru
 +.kinorium.com
 +.kion.ru
@@ -854,7 +839,6 @@
 +.kp-config-smart-tv.akamaized.net
 +.kp-configs-smart-tv.s3.eu-central-1.amazonaws.com
 +.kp.ru
-+.kp.yandex.net
 +.krasnodar.ru
 +.krasnodar.su
 +.krasnoeibeloe.ru
@@ -952,7 +936,6 @@
 +.meteum.ai
 +.metib.ru
 +.metro-cc.ru
-+.metro.spb.ru
 +.mfa.center
 +.mfk-bank.ru
 +.mfk-t-finance.ru
@@ -999,7 +982,6 @@
 +.mos-gorsud.ru
 +.mos-sud.ru
 +.mos.ru
-+.mos.transport.vtb.ru
 +.mosgorzdrav.ru
 +.mosmetro.ru
 +.mosmetro.tech
@@ -1128,7 +1110,6 @@
 +.okolo.app
 +.oktadm.ru
 +.oktech.ru
-+.oms.karelia.ru
 +.omsk.ru
 +.omskportal.ru
 +.on-media.ru
@@ -1223,7 +1204,6 @@
 +.pobeda.page
 +.pochta.ru
 +.pochtabank.ru
-+.podorozhnik.spb.ru
 +.podryad.tv
 +.poidem.ru
 +.polyclinika.ru
@@ -1277,7 +1257,6 @@
 +.r01.ru
 +.rabbitcounter.com
 +.rabota.by
-+.radiosputnik.ria.ru
 +.radiosputnik.ru
 +.raiffeisen.ru
 +.rambler.ru
@@ -1585,8 +1564,6 @@
 +.srd.ru
 +.srv-hub.org
 +.ssb.msk.ru
-+.st-ok-pts.cdn-vk.ru
-+.st-ok.cdn-vk.ru
 +.standoff365.com
 +.start.ru
 +.static-storage.net
@@ -1645,7 +1622,6 @@
 +.tatarstan.ru
 +.tatsotsbank.ru
 +.tattelecom.ru
-+.taxi.yandex.ru
 +.taxiaid.org
 +.taxiguru.org
 +.taximaxim.ru
@@ -1703,7 +1679,6 @@
 +.tomsk.ru
 +.toyota-bank.ru
 +.tpension.ru
-+.transport.mos.ru
 +.transstroybank.ru
 +.travel-tec.ru
 +.trbcdn.net

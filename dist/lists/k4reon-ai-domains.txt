@@ -28,7 +28,6 @@
 +.bard.google.com
 +.cerebras.ai
 +.chat.com
-+.chat.openai.com
 +.chatbotclaude.com
 +.chatgpt.com
 +.chatgpt.livekit.cloud

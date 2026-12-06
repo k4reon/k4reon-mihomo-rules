@@ -122,8 +122,5 @@
 +.tplinkwifi.net
 +.tplogin.cn
 +.ts.net
-+.www.asusrouter.com
-+.www.miwifi.com
-+.www.routerlogin.com
 +.yacd.metacubex.one
 +.zte.home
