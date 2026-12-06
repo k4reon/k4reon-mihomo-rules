@@ -54,6 +54,7 @@ FROM_DIR=""
 CORE_SELECT=""
 WEB_PASSWORD=""
 SS4_PROFILE=""
+INSTALL_MODE=""
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ОШИБКА: %s\n' "$*"; exit 1; }
@@ -271,7 +272,10 @@ resolve_go_version() {
     GO_VER="${latest#v}"
     GO_BASE="https://github.com/zerolabnet/SSClash-Go/releases/download/$GO_TAG"
 
-    sums="$(fetch_meta "https://github.com/zerolabnet/SSClash-Go/releases/download/$GO_TAG/sha256sums.txt")" || sums=""
+    sums_url="https://github.com/zerolabnet/SSClash-Go/releases/download/$GO_TAG/sha256sums.txt"
+    set -- "$sums_url"
+    for p in $PROXIES; do set -- "$@" "$p$sums_url"; done
+    sums="$(fetch_meta "$@")" || sums=""
     if [ -n "$sums" ]; then
         GO_SHA="$(printf '%s\n' "$sums" | awk -v f="ssclash-linux-$ARCH" '$2 == f {print $1; exit}')"
         GO_SVC_SHA="$(printf '%s\n' "$sums" | awk -v f="ssclash-openwrt-service.tar.gz" '$2 == f {print $1; exit}')"
@@ -793,14 +797,19 @@ install_core() {
         }
     fi
 
-    # Проверяем совместимость с текущим конфигом ДО замены: если новое ядро
-    # не понимает config.yaml, старое остаётся на месте целым и невредимым.
+    # Проверяем совместимость с текущим конфигом ДО замены. Только при
+    # обновлении одного ядра: при полной установке/установке клиента
+    # config.yaml будет обновлён позже, и падать из-за старого конфига нельзя.
     if [ "$FORCE" -eq 0 ] && [ -f "$CLASH_DIR/config.yaml" ] \
        && ! /tmp/clash.new -t -d "$CLASH_DIR" >/dev/null 2>&1; then
-        say "  [!] новое ядро не принимает текущий конфиг — оставляю старое."
-        say "      обойти проверку: --force"
-        rm -f /tmp/clash.new
-        return 1
+        if [ "$INSTALL_MODE" = "core" ]; then
+            say "  [!] новое ядро не принимает текущий конфиг — оставляю старое."
+            say "      обойти проверку: --force"
+            rm -f /tmp/clash.new
+            return 1
+        fi
+        say "  [!] текущий config.yaml не проходит проверку — продолжаю установку."
+        say "      конфиг будет обновлён и проверен после запуска службы."
     fi
 
     # Проверку свободного места не делаем: UBIFS сжимает файлы, и старая
@@ -1207,6 +1216,7 @@ remove_ss4_for_go() {
 
 install_go() {
     mode="${1:-full}"
+    INSTALL_MODE="$mode"
     case "$mode" in
         core) ;;
         *) resolve_go_version ;;
@@ -1476,6 +1486,7 @@ remove_go_for_ss4() {
 
 install_ss4() {
     mode="${1:-full}"
+    INSTALL_MODE="$mode"
     say ""
     normalize_ss4_profile
     case "$mode" in
