@@ -17,6 +17,10 @@
 #  Дополнительно: настройка памяти Tailscale (GOGC/GOMEMLIMIT/GODEBUG)
 #  и остановка с logout.
 #
+#  Память применяется без автоматического перезапуска Tailscale:
+#  скрипт спросит подтверждение, а с --no-restart не перезапустит
+#  вообще (настройки вступят в силу при следующем restart/reboot).
+#
 #  Запуск (дальше скрипт спросит):
 #    sh tailscale-install.sh
 #
@@ -26,6 +30,7 @@
 #    sh tailscale-install.sh --status      # состояние (включая память)
 #    sh tailscale-install.sh --mem         # только память: RSS и ОЗУ
 #    sh tailscale-install.sh --tune        # настроить память
+#    sh tailscale-install.sh --tune --no-restart  # без перезапуска
 #    sh tailscale-install.sh --tune-restore  # вернуть init-скрипт
 #    sh tailscale-install.sh --stop --yes  # остановить и logout
 #
@@ -42,6 +47,7 @@ STOP_ONLY=0
 TUNE_ONLY=0
 TUNE_RESTORE=0
 MEM_ONLY=0
+NO_RESTART=0
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ОШИБКА: %s\n' "$*"; exit 1; }
@@ -55,8 +61,9 @@ for arg in "$@"; do
         --stop)    STOP_ONLY=1 ;;
         --tune)    TUNE_ONLY=1 ;;
         --tune-restore) TUNE_RESTORE=1 ;;
+        --no-restart) NO_RESTART=1 ;;
         --help|-h)
-            sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
     esac
@@ -352,6 +359,34 @@ tune_calc() {
     TUNE_LIMIT="${auto}MiB"
 }
 
+restart_tailscale_now() {
+    # 0 — перезапустили, 1 — отложено, 2 — ошибка.
+    if [ "$NO_RESTART" -eq 1 ]; then
+        say "Перезапуск пропущен (--no-restart)."
+        say "Применить позже: /etc/init.d/tailscale restart"
+        return 1
+    fi
+    if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
+        printf 'Перезапустить Tailscale сейчас? Соединение через Tailscale оборвётся. [y/N]: '
+        read ans
+        case "$ans" in
+            y|Y|yes|да|Да) ;;
+            *)
+                say "Перезапуск отложен."
+                say "Применить позже: /etc/init.d/tailscale restart"
+                return 1
+                ;;
+        esac
+    else
+        say "Автоматически не перезапускаю."
+        say "Применить позже: /etc/init.d/tailscale restart"
+        return 1
+    fi
+    say "Перезапуск Tailscale..."
+    /etc/init.d/tailscale restart || { say "Перезапуск не удался."; return 2; }
+    return 0
+}
+
 tune_apply() {
     say ""
     [ -f "$TUNE_INIT" ] || { say "Не найден $TUNE_INIT — сначала установите Tailscale."; return 1; }
@@ -421,17 +456,27 @@ tune_apply() {
     chmod 755 "$TUNE_INIT"
     rm -f "$TMP"
 
-    say "Перезапуск Tailscale..."
-    /etc/init.d/tailscale restart || { say "Перезапуск не удался."; return 1; }
-
-    sleep 4
-    say ""
-    say "После перезапуска:"
-    mem_report
-    if [ -n "$TS_PID" ]; then
-        say "  переменные:"
-        tr '\0' '\n' < "/proc/$TS_PID/environ" 2>/dev/null | grep -E '^(GOMEMLIMIT|GODEBUG)=' | sed 's/^/    /' || true
-    fi
+    restart_tailscale_now
+    rc=$?
+    case "$rc" in
+        0)
+            sleep 4
+            say ""
+            say "После перезапуска:"
+            mem_report
+            if [ -n "$TS_PID" ]; then
+                say "  переменные:"
+                tr '\0' '\n' < "/proc/$TS_PID/environ" 2>/dev/null | grep -E '^(GOMEMLIMIT|GODEBUG)=' | sed 's/^/    /' || true
+            fi
+            ;;
+        2)
+            say "Настройки записаны, но перезапуск не удался."
+            return 1
+            ;;
+        *)
+            say "Настройки записаны. Они применятся после перезапуска Tailscale или роутера."
+            ;;
+    esac
     say ""
     say "GOMEMLIMIT — мягкий лимит: RSS может быть выше, но память"
     say "будет возвращаться ОС активнее. Сравните «Сейчас» и «После»."
@@ -460,9 +505,13 @@ tune_restore() {
     fi
     [ "$(id -u)" = "0" ] || { say "Нужны права root."; return 1; }
     cp "$TUNE_BACKUP" "$TUNE_INIT" || { say "Не удалось восстановить."; return 1; }
-    say "Перезапуск Tailscale..."
-    /etc/init.d/tailscale restart || true
-    say "Готово: настройка памяти убрана."
+    restart_tailscale_now
+    rc=$?
+    case "$rc" in
+        0) say "Готово: настройка памяти убрана." ;;
+        2) say "Init восстановлен, но Tailscale не перезапустился."; return 1 ;;
+        *) say "Init восстановлен. Изменения применятся после перезапуска Tailscale или роутера." ;;
+    esac
     return 0
 }
 
