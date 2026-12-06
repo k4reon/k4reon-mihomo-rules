@@ -165,7 +165,6 @@
 +.notegpt.io
 +.nousresearch.com
 +.novelai.net
-+.o1158394.ingest.us.sentry.io
 +.oaistatic.com
 +.oaistatsig.com
 +.oaiusercontent.com
