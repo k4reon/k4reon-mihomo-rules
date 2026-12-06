@@ -57,21 +57,21 @@ https://ssclash.notion.site/Mihomo-SSClash-15989188f6b48051a97fc887adea736a
 
 | Категория | Домены | CIDR | Куда идёт |
 |---|---:|---:|---|
-| private | 133 | 15 | DIRECT |
+| private | 126 | 15 | DIRECT |
 | ads | 131 | — | REJECT |
-| ru | 2184 | — | DIRECT |
+| ru | 2161 | — | DIRECT |
 | ru-classical | 11 TLD | — | DIRECT |
-| torrent | 4289 | 4 | DIRECT |
+| torrent | 3889 | 4 | DIRECT |
 | youtube | 179 | 2 | YouTube |
-| games | 954 | 65 | Games |
+| games | 900 | 65 | Games |
 | discord | 29 | 1 | Discord |
-| ai | 219 | 2 | Ai |
-| google | 1048 | 4 | DIRECT |
+| ai | 224 | 2 | Ai |
+| google | 699 | 2 | DIRECT |
 | messengers | 41 | 19 | Messengers |
-| social | 609 | 14 | Fast |
-| custom | 28 | — | PROXY / DIRECT |
+| social | 590 | 14 | Fast |
+| custom | 32 | — | PROXY / DIRECT |
 
-Итого около 9844 доменов и 126 CIDR.
+Итого около 9000 доменов и 124 CIDR.
 
 Полные объединённые списки по каждой категории лежат в `dist/lists/`
 (`k4reon-<категория>-domains.txt` и `k4reon-<категория>-ip.txt`).
@@ -444,6 +444,14 @@ GitHub Actions пересобирает `dist/` на каждый пуш и ра
 - порт/AND — `rules/<категория>/ports.txt` или `classical.txt`;
 - новый источник — `sources.json` (`format`: `plain`, `loon`, `v2fly`, `mrs`);
 - мусор — `rules/denylist.txt`.
+
+Сборка сама убирает дубли: поддомен/подсеть, покрытые родителем в том же
+списке, и записи, которые уже ловятся более ранней группой из
+`exclude_groups` в `sources.json`. Разовые исключения — в
+`rules/<категория>/domains-exclude.txt` и `ipcidr-exclude.txt`.
+
+Перед добавлением домена проверьте `dist/lists/k4reon-*-domains.txt`:
+возможно, он уже есть в другой категории.
 
 После изменений: `./build.ps1`, затем коммит `dist/`.
 

@@ -54,7 +54,8 @@
     ],
     "ipcidr": [
       { "url": "https://raw.githubusercontent.com/Keviin560/Shunt_Rules/main/rule/Loon/Google.lsr", "format": "loon" }
-    ]
+    ],
+    "exclude_groups": ["youtube", "ai", "ads"]
   },
   "discord": {
     "domains": [
@@ -87,7 +88,8 @@
     ],
     "ipcidr": [
       { "url": "https://raw.githubusercontent.com/Keviin560/Shunt_Rules/main/rule/Loon/Facebook.lsr", "format": "loon" }
-    ]
+    ],
+    "exclude_groups": ["messengers", "ai", "ads"]
   },
   "games": {
     "domains": [

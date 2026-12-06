@@ -2,6 +2,8 @@
 # In the DIRECT profile they are not needed (MATCH,DIRECT).
 
 # IP / geo detection services: must show the real Russian WAN IP.
+# ifconfig.me and checkip.amazonaws.com are not listed here: both already
+# come from k4reon-ru-domains, which is matched earlier in the profile.
 DOMAIN-SUFFIX,2ip.io
 DOMAIN-SUFFIX,ip.sb
 DOMAIN-SUFFIX,ipify.org
@@ -9,11 +11,9 @@ DOMAIN-SUFFIX,ipinfo.io
 DOMAIN-SUFFIX,ipapi.co
 DOMAIN-SUFFIX,ip-api.com
 DOMAIN-SUFFIX,ipwho.is
-DOMAIN-SUFFIX,ifconfig.me
 DOMAIN-SUFFIX,icanhazip.com
 DOMAIN-SUFFIX,myexternalip.com
 DOMAIN-SUFFIX,whatismyip.com
-DOMAIN-SUFFIX,checkip.amazonaws.com
 DOMAIN-SUFFIX,ip.me
 DOMAIN-SUFFIX,ipgrabber.ru
 

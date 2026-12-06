@@ -4,8 +4,16 @@
 sources.json schema:
   "<group>": {
     "domains": [ {"url": "...", "format": "plain|loon|v2fly|mrs"} ],
-    "ipcidr":  [ {"url": "...", "format": "plain|loon|mrs"} ]
+    "ipcidr":  [ {"url": "...", "format": "plain|loon|mrs"} ],
+    "exclude_groups": ["youtube", "..."]   # optional, see below
   }
+
+Duplicate handling:
+  * a subdomain/subnet already covered by its parent in the same list is
+    dropped (mihomo '+.' suffix rules cover subdomains too);
+  * exclude_groups names groups whose rules come earlier in the profile,
+    so this group's copies of those entries would never match. Dropping
+    them only removes dead data, it does not change routing.
 
 Formats:
   plain  - one domain/CIDR per line
@@ -240,18 +248,41 @@ def collect(group, cfg, kind):
             if val:
                 found.add(val)
 
-    ex_domains, ex_nets = load_excludes(group, kind)
-    if kind == "domain":
-        if ex_domains:
-            found -= ex_domains
-    elif ex_nets:
-        before = len(found)
-        found = {c for c in found
-                 if not any(ipaddress.ip_network(c).subnet_of(n) for n in ex_nets)}
-        removed = before - len(found)
-        if removed:
-            print(f"  [{group}] {kind}: excluded {removed}")
+    return found
 
+
+def iter_parents(domain):
+    labels = domain.split(".")
+    return (".".join(labels[i:]) for i in range(1, len(labels)))
+
+
+def dedupe_domains(found):
+    # '+.x' covers y.x too, so a subdomain entry with its parent in the same
+    # list is redundant.
+    return {d for d in found if not any(p in found for p in iter_parents(d))}
+
+
+def dedupe_nets(found):
+    nets = sorted((ipaddress.ip_network(c) for c in found), key=lambda n: n.prefixlen)
+    kept = []
+    for net in nets:
+        if any(net.subnet_of(k) for k in kept):
+            continue
+        kept.append(net)
+    return {str(n) for n in kept}
+
+
+def exclude_covered(found, refs, kind):
+    # Drop entries already matched by an earlier group's rule-set.
+    if kind == "domain":
+        return {d for d in found
+                if d not in refs and not any(p in refs for p in iter_parents(d))}
+    ref_nets = [ipaddress.ip_network(c) for c in refs]
+    return {c for c in found
+            if not any(ipaddress.ip_network(c).subnet_of(n) for n in ref_nets)}
+
+
+def write_list(group, kind, found):
     if not found:
         return 0
     out = os.path.join(BUILD, f"{group}-domains.txt" if kind == "domain" else f"{group}-ip.txt")
@@ -270,9 +301,56 @@ def main():
     os.makedirs(CACHE, exist_ok=True)
     cfg = json.load(open(os.path.join(ROOT, "sources.json"), encoding="utf-8"))
     print("Merging sources:")
+    data = {}
     for group, groupsrc in cfg.items():
-        collect(group, groupsrc, "domain")
-        collect(group, groupsrc, "ipcidr")
+        for kind in ("domain", "ipcidr"):
+            data[(group, kind)] = collect(group, groupsrc, kind)
+
+    # 1. Same-list redundancy: entry already covered by its parent in the list.
+    for (group, kind), found in list(data.items()):
+        before = len(found)
+        data[(group, kind)] = dedupe_domains(found) if kind == "domain" else dedupe_nets(found)
+        removed = before - len(data[(group, kind)])
+        if removed:
+            print(f"  [{group}] {kind}: deduplicated {removed}")
+
+    # 2. Cross-list duplicates: exclude_groups lists rule-sets that appear
+    # earlier in the profile, so their entries would shadow this group.
+    for group, groupsrc in cfg.items():
+        ref_groups = groupsrc.get("exclude_groups", [])
+        if not ref_groups:
+            continue
+        for kind in ("domain", "ipcidr"):
+            refs = set()
+            for ref in ref_groups:
+                refs |= data.get((ref, kind), set())
+            if not refs:
+                continue
+            before = len(data[(group, kind)])
+            data[(group, kind)] = exclude_covered(data[(group, kind)], refs, kind)
+            removed = before - len(data[(group, kind)])
+            if removed:
+                print(f"  [{group}] {kind}: excluded {removed} covered by {', '.join(ref_groups)}")
+
+    # 3. Explicit per-group exclusion files (rules/<group>/<kind>-exclude.txt).
+    for group, _ in cfg.items():
+        for kind in ("domain", "ipcidr"):
+            ex_domains, ex_nets = load_excludes(group, kind)
+            if not ex_domains and not ex_nets:
+                continue
+            before = len(data[(group, kind)])
+            if kind == "domain":
+                data[(group, kind)] -= ex_domains
+            else:
+                data[(group, kind)] = {c for c in data[(group, kind)]
+                                       if not any(ipaddress.ip_network(c).subnet_of(n) for n in ex_nets)}
+            removed = before - len(data[(group, kind)])
+            if removed:
+                print(f"  [{group}] {kind}: excluded {removed} by file")
+
+    for group, _ in cfg.items():
+        for kind in ("domain", "ipcidr"):
+            write_list(group, kind, data[(group, kind)])
     # custom group has only local classical rules; no merge
     print("Done.")
 
