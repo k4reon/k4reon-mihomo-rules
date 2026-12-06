@@ -76,6 +76,10 @@ fi
 INIT="$CANDIDATE"
 BACKUP="$INIT.bak"
 
+# ---- текущее состояние -------------------------------------------
+CUR_GOGC="$(sed -n 's/.*procd_append_param env GOGC="\([^"]*\)".*/\1/p' "$INIT" 2>/dev/null | tail -n 1)"
+CUR_LIMIT="$(sed -n 's/.*procd_append_param env GOMEMLIMIT="\([^"]*\)".*/\1/p' "$INIT" 2>/dev/null | tail -n 1)"
+
 if grep -q 'SSCLASH_ROOT' "$INIT"; then
     KIND="SSClash-Go"
     ANCHOR="procd_set_param env SSCLASH_ROOT"
@@ -261,6 +265,16 @@ say "========================================"
 say " Вариант:      $KIND"
 say " init:         $INIT"
 say " ОЗУ роутера:  $MEM_MB MiB"
+if [ -n "$CUR_GOGC" ] || [ -n "$CUR_LIMIT" ]; then
+    say " Сейчас:       GOGC=${CUR_GOGC:-—}, GOMEMLIMIT=${CUR_LIMIT:-—}"
+else
+    say " Сейчас:       лимиты не заданы"
+fi
+if [ -f "$BACKUP" ]; then
+    say " Бэкап:        $BACKUP"
+else
+    say " Бэкап:        нет"
+fi
 say " Совет:        $REC_SHORT"
 say " $REC_DETAIL"
 say ""
@@ -268,13 +282,18 @@ while :; do
     say "Что сделать?"
     say "  1) Применить рекомендуемые значения"
     say "  2) Указать свои значения"
-    say "  3) Откатить (убрать настройку)"
+    if [ -f "$BACKUP" ]; then
+        say "  3) Откатить (убрать настройку)"
+    fi
     say "  0) Выйти"
     printf 'Выбор: '
     read choice
 
     case "$choice" in
         ""|1)
+            if [ "$CUR_GOGC" = "$GOGC_VALUE" ] && [ "$CUR_LIMIT" = "$GOMEMLIMIT_VALUE" ]; then
+                say "Уже применено: GOGC=$GOGC_VALUE, GOMEMLIMIT=$GOMEMLIMIT_VALUE."
+            fi
             printf 'Применить? [Y/n]: '
             read ans
             case "$ans" in
@@ -294,15 +313,22 @@ while :; do
             break
             ;;
         3)
-            restore_values
-            break
+            if [ -f "$BACKUP" ]; then
+                restore_values
+                break
+            fi
+            say "Бэкапа нет — откатывать нечего."
             ;;
         0)
             say "Выход."
             exit 0
             ;;
         *)
-            say "Введите 1, 2, 3 или 0."
+            if [ -f "$BACKUP" ]; then
+                say "Введите 1, 2, 3 или 0."
+            else
+                say "Введите 1, 2 или 0."
+            fi
             ;;
     esac
 done

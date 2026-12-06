@@ -1059,8 +1059,57 @@ update_profiles() {
 
 # ---------------- настройка памяти ---------------------------------
 
+memory_init_script() {
+    if [ -f /etc/init.d/ssclash ]; then
+        printf '%s' /etc/init.d/ssclash
+    elif [ -f /etc/init.d/clash ]; then
+        printf '%s' /etc/init.d/clash
+    fi
+}
+
+show_memory_state() {
+    # Показать, что уже настроено в init-скрипте и в живом процессе mihomo.
+    mem_init="$(memory_init_script)"
+    if [ -z "$mem_init" ]; then
+        say "Состояние памяти: SSClash не установлен."
+        say "  нет /etc/init.d/ssclash и /etc/init.d/clash."
+        return 1
+    fi
+    case "$mem_init" in
+        */ssclash) mem_kind="SSClash-Go" ;;
+        *)         mem_kind="SSClash 4" ;;
+    esac
+    mem_gogc="$(sed -n 's/.*procd_append_param env GOGC="\([^"]*\)".*/\1/p' "$mem_init" 2>/dev/null | tail -n 1)"
+    mem_limit="$(sed -n 's/.*procd_append_param env GOMEMLIMIT="\([^"]*\)".*/\1/p' "$mem_init" 2>/dev/null | tail -n 1)"
+
+    say "Состояние памяти:"
+    say "  вариант:   $mem_kind ($mem_init)"
+    if [ -n "$mem_gogc" ] || [ -n "$mem_limit" ]; then
+        say "  в init:    GOGC=${mem_gogc:-—}, GOMEMLIMIT=${mem_limit:-—}"
+    else
+        say "  в init:    лимиты не заданы"
+    fi
+
+    mem_pid="$(pgrep -f '^/opt/clash/bin/clash ' 2>/dev/null | head -n 1)"
+    if [ -n "$mem_pid" ]; then
+        mem_env="$(tr '\0' '\n' < "/proc/$mem_pid/environ" 2>/dev/null)"
+        run_gogc="$(printf '%s\n' "$mem_env" | sed -n 's/^GOGC=//p' | tail -n 1)"
+        run_limit="$(printf '%s\n' "$mem_env" | sed -n 's/^GOMEMLIMIT=//p' | tail -n 1)"
+        rss="$(awk '/^VmRSS:/ {print $2" "$3}' "/proc/$mem_pid/status" 2>/dev/null)"
+        say "  процесс:   PID $mem_pid, GOGC=${run_gogc:-—}, GOMEMLIMIT=${run_limit:-—}, RSS ${rss:-—}"
+    else
+        say "  процесс:   mihomo не запущен"
+    fi
+    return 0
+}
+
 run_memory_tool() {
     tmp_mem="/tmp/memory-limit.sh"
+    say ""
+    if ! show_memory_state; then
+        say "Сначала установите SSClash (пункт 1 или 2)."
+        return 1
+    fi
     say ""
     if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/memory-limit.sh" ]; then
         cp "$FROM_DIR/memory-limit.sh" "$tmp_mem" \
