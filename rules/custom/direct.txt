@@ -4,6 +4,7 @@
 # IP / geo detection services: must show the real Russian WAN IP.
 # ifconfig.me and checkip.amazonaws.com are not listed here: both already
 # come from k4reon-ru-domains, which is matched earlier in the profile.
+# ipgrabber.ru is covered by DOMAIN-SUFFIX,ru from k4reon-ru-classical.
 DOMAIN-SUFFIX,2ip.io
 DOMAIN-SUFFIX,ip.sb
 DOMAIN-SUFFIX,ipify.org
@@ -15,7 +16,6 @@ DOMAIN-SUFFIX,icanhazip.com
 DOMAIN-SUFFIX,myexternalip.com
 DOMAIN-SUFFIX,whatismyip.com
 DOMAIN-SUFFIX,ip.me
-DOMAIN-SUFFIX,ipgrabber.ru
 
 # Browser / OS geolocation providers: must see the real Russian IP.
 DOMAIN-SUFFIX,location.services.mozilla.com

@@ -45,7 +45,8 @@
       { "url": "https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/category-ai-!cn", "format": "v2fly" },
       { "url": "https://raw.githubusercontent.com/Keviin560/Shunt_Rules/main/rule/Loon/AI_Rules.lsr", "format": "loon" },
       { "url": "https://raw.githubusercontent.com/Keviin560/Shunt_Rules/main/rule/Loon/Gemini.lsr", "format": "loon" }
-    ]
+    ],
+    "exclude_groups": ["ads"]
   },
   "google": {
     "domains": [
