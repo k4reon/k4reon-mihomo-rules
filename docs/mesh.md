@@ -114,6 +114,7 @@ wget -O /tmp/install-mesh.sh https://raw.githubusercontent.com/k4reon/k4reon-mih
   2) Доустановить русский перевод
   3) Проверить состояние
   4) Удалить roamd
+  5) Убрать фид roamd (apk update)
   0) Выйти
 ```
 
@@ -123,6 +124,7 @@ wget -O /tmp/install-mesh.sh https://raw.githubusercontent.com/k4reon/k4reon-mih
 sh /tmp/install-mesh.sh --yes        # установить / обновить
 sh /tmp/install-mesh.sh --status     # состояние
 sh /tmp/install-mesh.sh --uninstall  # удалить
+sh /tmp/install-mesh.sh --drop-feed  # убрать сторонний фид roamd (apk)
 sh /tmp/install-mesh.sh --dry-run    # только план
 ```
 
@@ -131,6 +133,13 @@ sh /tmp/install-mesh.sh --dry-run    # только план
 
 Повторный запуск безопасен: если версии совпадают, скрипт пишет
 «обновлять нечего» и ничего не трогает.
+
+Пункт 5 (или `--drop-feed`) убирает сторонний фид
+`/etc/apk/repositories.d/roamd.list`, который добавляет upstream-установщик
+roamd. Этот фид ведёт на GitHub Releases и на части провайдеров ломает
+`apk update` (`unexpected end of file`, `1 unavailable`). Файл
+переименовывается в `.bak`, после чего выполняется `apk update` для
+проверки. На opkg-системах (24.10) такого фида нет — пункт ничего не делает.
 
 ## Удаление
 

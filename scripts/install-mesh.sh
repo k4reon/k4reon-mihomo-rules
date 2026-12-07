@@ -22,6 +22,7 @@
 #    sh install-mesh.sh --yes        # установить / обновить
 #    sh install-mesh.sh --status     # состояние
 #    sh install-mesh.sh --uninstall  # удалить (с подтверждением)
+#    sh install-mesh.sh --drop-feed  # убрать сторонний фид roamd (apk)
 #    sh install-mesh.sh --dry-run    # только показать план
 #
 #  Только OpenWrt 24.10 и 25.12.
@@ -34,6 +35,7 @@ DRY_RUN=0
 ASSUME_YES=0
 STATUS_ONLY=0
 UNINSTALL=0
+DROP_FEED=0
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ОШИБКА: %s\n' "$*"; exit 1; }
@@ -44,8 +46,9 @@ for arg in "$@"; do
         --yes|-y)    ASSUME_YES=1 ;;
         --status)    STATUS_ONLY=1 ;;
         --uninstall) UNINSTALL=1 ;;
+        --drop-feed) DROP_FEED=1 ;;
         --help|-h)
-            sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
     esac
@@ -459,6 +462,51 @@ uninstall_roamd() {
         return 1
     fi
     say "roamd удалён."
+    say "Если apk update ругается на фид roamd — используйте пункт 5."
+    return 0
+}
+
+# ---------------- фид roamd ---------------------------------------
+
+ROAMD_FEED="/etc/apk/repositories.d/roamd.list"
+
+drop_roamd_feed() {
+    say ""
+    if [ "$PM" != "apk" ]; then
+        say "Пункт только для apk (OpenWrt 25.12): на opkg такого фида нет."
+        return 0
+    fi
+    if [ ! -f "$ROAMD_FEED" ]; then
+        say "Сторонний фид roamd не найден: $ROAMD_FEED"
+        return 0
+    fi
+    say "Найден сторонний фид roamd:"
+    sed 's/^/    /' "$ROAMD_FEED" 2>/dev/null
+    say ""
+    say "Он ведёт на GitHub Releases и может ломать apk update, если"
+    say "release-assets.githubusercontent.com недоступен у провайдера."
+    say "Сам roamd продолжит работать; обновлять его можно пунктом 1."
+    if [ "$DRY_RUN" -eq 1 ]; then
+        say "[dry-run] переименовать в $ROAMD_FEED.bak"
+        return 0
+    fi
+    if [ "$ASSUME_YES" -eq 0 ]; then
+        if [ ! -t 0 ]; then
+            say "Нужно подтверждение: запустите интерактивно или добавьте --yes."
+            return 1
+        fi
+        printf 'Убрать фид? [y/N]: '
+        read ans
+        case "$ans" in
+            y|Y|yes|да|Да) ;;
+            *) say "Отменено."; return 1 ;;
+        esac
+    fi
+    cp "$ROAMD_FEED" "$ROAMD_FEED.bak" || { say "Не удалось сделать бэкап."; return 1; }
+    rm -f "$ROAMD_FEED" || { say "Не удалось удалить $ROAMD_FEED."; return 1; }
+    say "Фид убран, бэкап: $ROAMD_FEED.bak"
+    say "Проверка apk update..."
+    apk update 2>&1 | tail -n 6
     return 0
 }
 
@@ -473,6 +521,10 @@ fi
 
 if [ "$UNINSTALL" -eq 1 ]; then
     if uninstall_roamd; then exit 0; else exit 1; fi
+fi
+
+if [ "$DROP_FEED" -eq 1 ]; then
+    if drop_roamd_feed; then exit 0; else exit 1; fi
 fi
 
 if [ "$ASSUME_YES" -eq 1 ] || [ "$DRY_RUN" -eq 1 ]; then
@@ -507,6 +559,7 @@ while :; do
     say "  2) Доустановить русский перевод"
     say "  3) Проверить состояние"
     say "  4) Удалить roamd"
+    say "  5) Убрать фид roamd (apk update)"
     say "  0) Выйти"
     printf 'Выбор: '
     read choice
@@ -516,7 +569,8 @@ while :; do
         2)    install_pkgs i18n; continue ;;
         3)    show_status; continue ;;
         4)    uninstall_roamd; continue ;;
+        5)    drop_roamd_feed; continue ;;
         0)    say "Выход."; exit 0 ;;
-        *)    say "Введите 1, 2, 3, 4 или 0." ;;
+        *)    say "Введите 1–5 или 0." ;;
     esac
 done
