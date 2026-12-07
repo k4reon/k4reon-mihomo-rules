@@ -641,6 +641,115 @@ keep_only_core() {
     return 0
 }
 
+# ---------------- DNS перед удалением -----------------------------
+
+dns_clash_active() {
+    # SSClash управляет dnsmasq, если там наш сервер или включён noresolv.
+    dns_srv="$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null)"
+    dns_nr="$(uci -q get dhcp.@dnsmasq[0].noresolv 2>/dev/null)"
+    case "$dns_srv" in
+        *127.0.0.1#7874*) return 0 ;;
+    esac
+    [ "$dns_nr" = "1" ] && [ -z "$dns_srv" ] && return 0
+    return 1
+}
+
+wan_dns_servers() {
+    dns_out=""
+    if command -v jsonfilter >/dev/null 2>&1; then
+        dns_out="$(ubus call network.interface.wan status 2>/dev/null \
+            | jsonfilter -e '@["dns-server"][*]' 2>/dev/null)"
+    fi
+    if [ -z "$dns_out" ]; then
+        dns_out="$(sed -n 's/^nameserver[[:space:]]*//p' /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null)"
+    fi
+    printf '%s\n' "$dns_out" | grep -vE '^(127\.|::1$)' | sed '/^$/d'
+}
+
+dns_probe() {
+    nslookup openwrt.org "$1" >/dev/null 2>&1
+}
+
+dns_provider_ok() {
+    dns_found=0
+    for dns_s in $(wan_dns_servers); do
+        case "$dns_s" in *:*) continue ;; esac
+        dns_found=1
+        if dns_probe "$dns_s"; then
+            say "  DNS провайдера $dns_s: отвечает"
+            return 0
+        fi
+        say "  DNS провайдера $dns_s: не отвечает"
+    done
+    [ "$dns_found" -eq 0 ] && say "  DNS провайдера не найден в WAN-настройках."
+    return 1
+}
+
+dns_internet_ok() {
+    ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1
+}
+
+dns_set_fallback() {
+    uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#7874' 2>/dev/null
+    uci -q delete dhcp.@dnsmasq[0].noresolv 2>/dev/null
+    uci -q delete dhcp.@dnsmasq[0].cachesize 2>/dev/null
+    uci -q add_list dhcp.@dnsmasq[0].server='1.1.1.1' 2>/dev/null
+    uci -q add_list dhcp.@dnsmasq[0].server='8.8.8.8' 2>/dev/null
+    uci commit dhcp 2>/dev/null || { say "  не удалось сохранить DNS."; return 1; }
+    /etc/init.d/dnsmasq restart >/dev/null 2>&1
+    sleep 2
+    if dns_probe 127.0.0.1; then
+        say "  резервный DNS работает: 1.1.1.1, 8.8.8.8"
+        return 0
+    fi
+    say "  резервный DNS прописан, но пока не отвечает."
+    return 1
+}
+
+dns_preflight() {
+    dns_clash_active || return 0
+    say ""
+    say "DNS сейчас обслуживает SSClash (dnsmasq → 127.0.0.1#7874)."
+    if ! dns_internet_ok; then
+        say "  ВНИМАНИЕ: интернет по IP тоже не работает — проверьте WAN."
+    fi
+    if dns_provider_ok; then
+        say "  DNS провайдера рабочий: после удаления SSClash DNS останется."
+        return 0
+    fi
+    say ""
+    say "ВНИМАНИЕ: DNS провайдера не отвечает."
+    say "После удаления SSClash и перезагрузки интернет может пропасть."
+    if [ "$DRY_RUN" -eq 1 ]; then
+        say "[dry-run] будет предложен резервный DNS 1.1.1.1/8.8.8.8"
+        return 0
+    fi
+    if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
+        if ask_yes "Прописать резервный DNS 1.1.1.1 и 8.8.8.8 перед удалением?"; then
+            dns_set_fallback
+        fi
+    else
+        say "  Неинтерактивный режим: DNS провайдера не трогаю."
+    fi
+}
+
+dns_after_removal() {
+    dns_clash_active || { say "  DNS: SSClash больше не управляет dnsmasq."; return 0; }
+    say "  [!] dnsmasq всё ещё указывает на 127.0.0.1#7874 — восстанавливаю DNS."
+    uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#7874' 2>/dev/null
+    uci -q delete dhcp.@dnsmasq[0].noresolv 2>/dev/null
+    uci -q delete dhcp.@dnsmasq[0].cachesize 2>/dev/null
+    uci commit dhcp 2>/dev/null || true
+    /etc/init.d/dnsmasq restart >/dev/null 2>&1
+    sleep 2
+    if dns_probe 127.0.0.1; then
+        say "  DNS восстановлен (провайдерский)."
+        return 0
+    fi
+    say "  DNS провайдера не работает — включаю 1.1.1.1/8.8.8.8."
+    dns_set_fallback
+}
+
 free_mb() {
     # Свободное место на writable-overlay. Пробуем /overlay и /,
     # берём максимум: на части прошивок /overlay не отдельный mount.
@@ -1198,6 +1307,7 @@ remove_ss4_for_go() {
             return 1
         fi
     fi
+    dns_preflight
     if [ "$DRY_RUN" -eq 1 ]; then
         say "[dry-run] удалить SSClash 4"
         return 0
@@ -1211,6 +1321,7 @@ remove_ss4_for_go() {
     fi
     rm -f /etc/init.d/clash
     say "SSClash 4 удалён."
+    dns_after_removal
     return 0
 }
 
@@ -1432,6 +1543,7 @@ remove_go() {
         return 1
     fi
 
+    dns_preflight
     if [ "$DRY_RUN" -eq 1 ]; then
         say "[dry-run] остановить службу, удалить /etc/init.d/ssclash и /opt/clash/bin/ssclash"
         if [ "$REMOVE_SCOPE" -eq 1 ]; then
@@ -1446,6 +1558,7 @@ remove_go() {
     [ -x /etc/init.d/ssclash ] && /etc/init.d/ssclash disable >/dev/null 2>&1
     rm -f /etc/init.d/ssclash /opt/clash/bin/ssclash
     say "SSClash-Go удалён."
+    dns_after_removal
 
     if [ "$REMOVE_SCOPE" -eq 1 ]; then
         rm -rf "$CLASH_DIR"
@@ -1473,6 +1586,7 @@ remove_go_for_ss4() {
             return 1
         fi
     fi
+    dns_preflight
     if [ "$DRY_RUN" -eq 1 ]; then
         say "[dry-run] удалить SSClash-Go"
         return 0
@@ -1481,6 +1595,7 @@ remove_go_for_ss4() {
     [ -x /etc/init.d/ssclash ] && /etc/init.d/ssclash disable >/dev/null 2>&1
     rm -f /etc/init.d/ssclash /opt/clash/bin/ssclash
     say "SSClash-Go удалён."
+    dns_after_removal
     return 0
 }
 
@@ -1637,6 +1752,7 @@ remove_ss4() {
         return 1
     fi
 
+    dns_preflight
     if [ "$DRY_RUN" -eq 1 ]; then
         say "[dry-run] остановить службу и удалить luci-app-ssclash"
         if [ "$REMOVE_SCOPE" -eq 1 ]; then
@@ -1659,6 +1775,7 @@ remove_ss4() {
     /etc/init.d/rpcd restart >/dev/null 2>&1 || true
     /etc/init.d/uhttpd reload >/dev/null 2>&1 || true
     say "SSClash 4 удалён."
+    dns_after_removal
 
     if [ "$REMOVE_SCOPE" -eq 1 ]; then
         rm -rf "$CLASH_DIR"
