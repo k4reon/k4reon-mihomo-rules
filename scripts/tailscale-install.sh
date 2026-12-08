@@ -32,6 +32,7 @@
 #    sh tailscale-install.sh --tune        # настроить память
 #    sh tailscale-install.sh --tune --no-restart  # без перезапуска
 #    sh tailscale-install.sh --tune-restore  # вернуть init-скрипт
+#    sh tailscale-install.sh --uninstall --yes  # удалить полностью
 #    sh tailscale-install.sh --stop --yes  # остановить и logout
 #
 #  Только OpenWrt. Скрипт идемпотентен: уже созданные интерфейс,
@@ -48,6 +49,7 @@ TUNE_ONLY=0
 TUNE_RESTORE=0
 MEM_ONLY=0
 NO_RESTART=0
+UNINSTALL=0
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ОШИБКА: %s\n' "$*"; exit 1; }
@@ -62,8 +64,9 @@ for arg in "$@"; do
         --tune)    TUNE_ONLY=1 ;;
         --tune-restore) TUNE_RESTORE=1 ;;
         --no-restart) NO_RESTART=1 ;;
+        --uninstall) UNINSTALL=1 ;;
         --help|-h)
-            sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
     esac
@@ -585,6 +588,95 @@ tune_restore() {
     return 0
 }
 
+uninstall_tailscale() {
+    say ""
+    if ! command -v tailscale >/dev/null 2>&1 && [ ! -x /usr/sbin/tailscaled ] \
+       && [ ! -f /etc/init.d/tailscale ] && [ ! -f /etc/config/tailscale ]; then
+        say "Tailscale не установлен — удалять нечего."
+        return 0
+    fi
+    say "Будет удалено:"
+    say "  пакет tailscale, служба и бинарники;"
+    say "  /etc/config/tailscale, /etc/tailscale, /var/lib/tailscale;"
+    say "  интерфейс network.tailscale и зона firewall tailscale;"
+    say "  forwarding с участием tailscale;"
+    say "  запись «100 tailscale» из rt_tables и остатки правил/маршрутов."
+    say ""
+    say "ВНИМАНИЕ: если сессия идёт через Tailscale, она оборвётся."
+    say "Продолжай через Hub, LAN или физический доступ."
+    if [ "$ASSUME_YES" -eq 0 ]; then
+        if [ ! -t 0 ]; then
+            say "Нужно подтверждение: запустите интерактивно или добавьте --yes."
+            return 1
+        fi
+        printf 'Удалить Tailscale полностью? [y/N]: '
+        read ans
+        case "$ans" in
+            y|Y|yes|да|Да) ;;
+            *) say "Отменено."; return 1 ;;
+        esac
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        say "[dry-run] пакет, UCI, файлы и правила не меняются"
+        return 0
+    fi
+    [ "$(id -u)" = "0" ] || { say "Нужны права root."; return 1; }
+
+    say "Остановка и logout..."
+    tailscale logout >/dev/null 2>&1 || true
+    [ -x /etc/init.d/tailscale ] && /etc/init.d/tailscale stop >/dev/null 2>&1 || true
+    /usr/sbin/tailscaled --cleanup >/dev/null 2>&1 || true
+
+    say "Удаление UCI (интерфейс, firewall, forwarding)..."
+    zone="$(uci show firewall 2>/dev/null \
+        | sed -n "s/^firewall\.\([^.=]*\)\.name='tailscale'$/\1/p" | head -n1)"
+    [ -n "$zone" ] && uci -q delete "firewall.$zone"
+    for sec in $(uci show firewall 2>/dev/null \
+        | grep -E "^firewall\.@forwarding\[[0-9]+\]\.(src|dest)='tailscale'$" \
+        | cut -d. -f2 | sort -u); do
+        uci -q delete "firewall.$sec"
+    done
+    uci -q delete network.tailscale
+    uci commit firewall 2>/dev/null || true
+    uci commit network 2>/dev/null || true
+    /etc/init.d/firewall reload >/dev/null 2>&1 || true
+
+    say "Удаление пакета..."
+    if [ "$PM" = "apk" ]; then
+        apk del tailscale >/dev/null 2>&1 || true
+    else
+        opkg remove tailscale >/dev/null 2>&1 || true
+    fi
+
+    say "Удаление файлов и остатков..."
+    rm -rf /etc/tailscale /var/lib/tailscale
+    rm -f /etc/config/tailscale /etc/init.d/tailscale
+    rm -f /usr/sbin/tailscale /usr/sbin/tailscaled
+    rm -f /etc/hotplug.d/iface/*tailscale* 2>/dev/null || true
+
+    if grep -q '^100[[:space:]]*tailscale$' /etc/iproute2/rt_tables 2>/dev/null; then
+        cp /etc/iproute2/rt_tables /etc/iproute2/rt_tables.bak.tailscale 2>/dev/null || true
+        sed -i '/^100[[:space:]]*tailscale$/d' /etc/iproute2/rt_tables 2>/dev/null || true
+    fi
+
+    ip link del tailscale0 >/dev/null 2>&1 || true
+    for pref in 5210 5230 5250 5270; do
+        ip rule del pref "$pref" >/dev/null 2>&1 || true
+    done
+    ip route flush table 52 >/dev/null 2>&1 || true
+
+    say "Готово: Tailscale удалён."
+    say "Свободно на /overlay: $(df -h /overlay 2>/dev/null | awk 'NR==2 {print $4}')"
+    say ""
+    say "Примечание: правило fwmark 0x1 lookup 100 и таблица 100 не удаляются,"
+    say "если ими пользуется SSClash (TPROXY)."
+    return 0
+}
+
+if [ "$UNINSTALL" -eq 1 ]; then
+    if uninstall_tailscale; then exit 0; else exit 1; fi
+fi
+
 if [ "$TUNE_ONLY" -eq 1 ]; then
     if tune_apply; then exit 0; else exit 1; fi
 fi
@@ -635,6 +727,7 @@ while :; do
     say "  3) Настроить память (покажет до и после)"
     say "  4) Вернуть исходный init-скрипт (память)"
     say "  5) Остановить Tailscale и выйти (logout)"
+    say "  6) Удалить Tailscale полностью (пакет, конфиг, firewall)"
     say "  0) Выйти"
     printf 'Выбор: '
     read choice
@@ -651,7 +744,8 @@ while :; do
         3)    tune_apply; continue ;;
         4)    tune_restore; continue ;;
         5)    if stop_and_logout; then break; else continue; fi ;;
+        6)    uninstall_tailscale; continue ;;
         0)    say "Выход."; exit 0 ;;
-        *)    say "Введите 1–5 или 0." ;;
+        *)    say "Введите 1–6 или 0." ;;
     esac
 done

@@ -64,6 +64,7 @@ wget -O /tmp/tailscale-install.sh https://raw.githubusercontent.com/k4reon/k4reo
   3) Настроить память (покажет до и после)
   4) Вернуть исходный init-скрипт (память)
   5) Остановить Tailscale и выйти (logout)
+  6) Удалить Tailscale полностью (пакет, конфиг, firewall)
   0) Выйти
 ```
 
@@ -94,6 +95,19 @@ wget -O /tmp/tailscale-install.sh https://raw.githubusercontent.com/k4reon/k4reo
 При `N` (или любом другом ответе) — «Отменено» и возврат в меню, ничего
 не меняется.
 
+Пункт 6 (или `--uninstall`) удаляет Tailscale полностью:
+
+- пакет и бинарники;
+- `/etc/config/tailscale`, `/etc/tailscale`, `/var/lib/tailscale`;
+- `network.tailscale` и зону `firewall.tailscale`;
+- forwarding с участием `tailscale`;
+- запись `100 tailscale` из `/etc/iproute2/rt_tables`;
+- `tailscale0` и остатки policy routing (pref 5210/5230/5250/5270, table 52).
+
+Правило `fwmark 0x1 lookup 100` и таблица 100 не трогаются, если ими
+пользуется SSClash в TPROXY. Перед удалением скрипт предупреждает, что
+сессия через Tailscale оборвётся; запускать лучше из Hub/LAN.
+
 ## Без вопросов
 
 ```sh
@@ -104,6 +118,7 @@ sh /tmp/tailscale-install.sh --mem       # только память: RSS и О�
 sh /tmp/tailscale-install.sh --tune      # настроить память (спросит про restart)
 sh /tmp/tailscale-install.sh --tune --no-restart  # без перезапуска
 sh /tmp/tailscale-install.sh --tune-restore  # вернуть init из бэкапа
+sh /tmp/tailscale-install.sh --uninstall --yes  # удалить полностью
 sh /tmp/tailscale-install.sh --stop --yes  # остановить и выйти (logout)
 ```
 
