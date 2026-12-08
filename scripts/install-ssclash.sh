@@ -203,6 +203,59 @@ fetch_github() {
     fetch "$out" "$@"
 }
 
+fetch_resume() {
+    # fetch_resume <output> <url> [<url> ...] — докачка при обрыве.
+    out="$1"; shift
+    tries=0
+    while [ "$tries" -lt 8 ]; do
+        tries=$((tries + 1))
+        for url in "$@"; do
+            for tool in curl wget uclient-fetch; do
+                command -v "$tool" >/dev/null 2>&1 || continue
+                rc=1
+                (
+                    unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+                    case "$tool" in
+                        curl)
+                            if [ -s "$out" ]; then
+                                curl -fsSL -C - --connect-timeout 15 --max-time 600 \
+                                    --speed-limit 1024 --speed-time 60 \
+                                    -o "$out" "$url" 2>/dev/null
+                            else
+                                curl -fsSL --connect-timeout 15 --max-time 600 \
+                                    --speed-limit 1024 --speed-time 60 \
+                                    -o "$out" "$url" 2>/dev/null
+                            fi
+                            ;;
+                        wget)
+                            wget -c -T 60 -O "$out" "$url" 2>/dev/null
+                            ;;
+                        uclient-fetch)
+                            uclient-fetch -q -T 60 -O "$out" "$url" 2>/dev/null
+                            ;;
+                    esac
+                )
+                rc=$?
+                if [ "$rc" -eq 0 ] && [ -s "$out" ] \
+                   && ! head -c 200 "$out" | grep -qi '<html'; then
+                    return 0
+                fi
+            done
+        done
+        sleep 1
+    done
+    rm -f "$out"
+    return 1
+}
+
+fetch_github_resume() {
+    # fetch_github_resume <output> <https://github.com/...>
+    out="$1"; url="$2"
+    set -- "$url"
+    for p in $PROXIES; do set -- "$@" "$p$url"; done
+    fetch_resume "$out" "$@"
+}
+
 fetch_meta() {
     # fetch_meta <url> [<url> ...] -> stdout
     # Короткие таймауты: это только проверка версии, а не загрузка файлов.
@@ -1439,7 +1492,7 @@ install_go() {
         if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/ssclash-linux-$ARCH" ]; then
             cp "$FROM_DIR/ssclash-linux-$ARCH" "$tmp_bin" || return 1
         else
-            fetch_github "$tmp_bin" "$GO_BASE/ssclash-linux-$ARCH" \
+            fetch_github_resume "$tmp_bin" "$GO_BASE/ssclash-linux-$ARCH" \
                 || { say "Не удалось скачать клиент."; return 1; }
         fi
         check_sha "$tmp_bin" "$GO_SHA"
@@ -1459,7 +1512,7 @@ install_go() {
         if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$CORE_FILE" ]; then
             cp "$FROM_DIR/$CORE_FILE" "$tmp_gz" || return 1
         else
-            fetch_github "$tmp_gz" "$CORE_BASE/$CORE_FILE" \
+            fetch_github_resume "$tmp_gz" "$CORE_BASE/$CORE_FILE" \
                 || { say "Не удалось скачать ядро."; return 1; }
         fi
         check_sha "$tmp_gz" "$CORE_SHA"
@@ -1665,7 +1718,7 @@ install_ss4() {
         if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$SS4_FILE" ]; then
             cp "$FROM_DIR/$SS4_FILE" "$tmp_pkg" || return 1
         else
-            fetch "$tmp_pkg" \
+            fetch_resume "$tmp_pkg" \
                 "$JSD_BASE/third_party/ssclash4/$SS4_FILE" \
                 "$RAW_BASE/third_party/ssclash4/$SS4_FILE" \
                 "$REPO/raw/main/third_party/ssclash4/$SS4_FILE" \
@@ -1679,7 +1732,7 @@ install_ss4() {
     if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$CORE_FILE" ]; then
         cp "$FROM_DIR/$CORE_FILE" "$tmp_gz" || return 1
     else
-        fetch_github "$tmp_gz" "$CORE_BASE/$CORE_FILE" \
+        fetch_github_resume "$tmp_gz" "$CORE_BASE/$CORE_FILE" \
             || { say "Не удалось скачать ядро."; return 1; }
     fi
     check_sha "$tmp_gz" "$CORE_SHA"

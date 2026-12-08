@@ -83,6 +83,73 @@ fi
 
 # ---------------- установка --------------------------------------
 
+download_resume() {
+    # download_resume <out> <url> — докачивает при обрыве (wget -c / curl -C -).
+    dr_out="$1"; shift
+    dr_try=0
+    while [ "$dr_try" -lt 8 ]; do
+        dr_try=$((dr_try + 1))
+        for dr_url in "$@"; do
+            for dr_tool in wget curl uclient-fetch; do
+                command -v "$dr_tool" >/dev/null 2>&1 || continue
+                dr_rc=1
+                case "$dr_tool" in
+                    wget)
+                        wget -c -T 60 -O "$dr_out" "$dr_url" 2>/dev/null
+                        dr_rc=$?
+                        ;;
+                    curl)
+                        if [ -s "$dr_out" ]; then
+                            curl -fsSL -C - --connect-timeout 15 --max-time 600 \
+                                -o "$dr_out" "$dr_url" 2>/dev/null
+                        else
+                            curl -fsSL --connect-timeout 15 --max-time 600 \
+                                -o "$dr_out" "$dr_url" 2>/dev/null
+                        fi
+                        dr_rc=$?
+                        ;;
+                    uclient-fetch)
+                        uclient-fetch -q -T 60 -O "$dr_out" "$dr_url" 2>/dev/null
+                        dr_rc=$?
+                        ;;
+                esac
+                if [ "$dr_rc" -eq 0 ] && [ -s "$dr_out" ] \
+                   && ! head -c 200 "$dr_out" | grep -qi '<html'; then
+                    return 0
+                fi
+            done
+        done
+        sleep 1
+    done
+    return 1
+}
+
+install_tailscale_fallback() {
+    # apk add не умеет докачивать: берём URL из apk policy и качаем сами.
+    ts_ver="$(apk search -v tailscale 2>/dev/null \
+        | sed -n 's/^tailscale-\([0-9][^ ]*\) .*/\1/p' | head -n1)"
+    ts_feed="$(apk policy tailscale 2>/dev/null \
+        | sed -n 's/^[[:space:]]*\(https:\/\/.*packages\.adb\)$/\1/p' | tail -n1)"
+    [ -n "$ts_ver" ] && [ -n "$ts_feed" ] || return 1
+    ts_url="${ts_feed%/packages.adb}/tailscale-${ts_ver}.apk"
+    ts_tmp="/tmp/tailscale-${ts_ver}.apk"
+
+    say "Прямая загрузка пакета с докачкой:"
+    say "  $ts_url"
+    ts_try=0
+    while [ "$ts_try" -lt 8 ]; do
+        ts_try=$((ts_try + 1))
+        download_resume "$ts_tmp" "$ts_url" || continue
+        if apk add --allow-untrusted "$ts_tmp" >/dev/null 2>&1; then
+            rm -f "$ts_tmp"
+            return 0
+        fi
+        say "  пакет скачан, но установка не прошла — качаю заново"
+        rm -f "$ts_tmp"
+    done
+    return 1
+}
+
 install_pkg() {
     if command -v tailscale >/dev/null 2>&1 && [ -x /usr/sbin/tailscaled ]; then
         say "Tailscale уже установлен: $(tailscale version 2>/dev/null | head -n1)"
@@ -102,7 +169,10 @@ install_pkg() {
     say "Установка пакета tailscale через $PM..."
     if [ "$PM" = "apk" ]; then
         apk update || die "apk update не удался."
-        apk add tailscale || die "apk add tailscale не удался."
+        if ! apk add tailscale; then
+            say "  apk add не удался (возможен обрыв загрузки) — пробую докачку."
+            install_tailscale_fallback || die "apk add tailscale не удался."
+        fi
     else
         opkg update || die "opkg update не удался."
         opkg install tailscale || die "opkg install tailscale не удался."
