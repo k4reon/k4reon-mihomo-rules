@@ -186,27 +186,46 @@ DATA_DIR="/var/lib/headscale"
 0. Уменьшить TTL A-записи до 300 секунд.
 
 1. На старом сервере:
-   certbot + свежий бэкап.
+   certbot + свежий бэкап:
+     /usr/local/sbin/headscale-backup backup
 
-2. На новом сервере:
-   установить Headscale версии архива (например 0.27.1).
+2. На новый сервер скопировать /etc/letsencrypt:
+     scp -r /etc/letsencrypt root@NEW:/etc/letsencrypt
+   (или tar через ssh). Тогда HTTPS работает ещё до
+   переключения DNS, а установщик увидит готовый сертификат
+   и не будет выпускать новый.
 
-3. Перенести /etc/letsencrypt со старого сервера на новый.
-   Тогда HTTPS работает ещё до переключения DNS.
+3. На новом сервере установить Headscale версии архива:
+     headscale-install install --mode domain \
+       --domain hs.example.com --version 0.27.1
+     headscale-install backup-tool
 
-4. Восстановить архив:
-   headscale-backup restore /path/to/archive.tar.gz \
-     --server-url https://domain
+4. Скопировать архив на новый сервер и восстановить:
+     scp /root/backups/headscale/headscale-backup-*.tar.gz root@NEW:/root/
+     headscale-backup restore /root/headscale-backup-*.tar.gz \
+       --server-url https://hs.example.com
 
 5. Проверить:
    docker exec headscale headscale nodes list
-   curl --resolve domain:443:<новый_ip> https://domain/health
+   curl --resolve hs.example.com:443:<новый_ip> https://hs.example.com/health
 
 6. Переключить A-запись на новый сервер.
 
 7. Убедиться, что узлы подключились, и только потом
    остановить старый Headscale, отключить на нём
    headscale-backup.timer и certbot.timer.
+```
+
+Если не хочешь копировать сертификат, можно переключить DNS
+раньше и дать установщику выпустить новый. Но тогда будет
+короткое окно, когда HTTPS на новом сервере ещё не работает.
+
+Если после restore нужен latest, обновляй новый сервер до
+переключения DNS:
+
+```sh
+headscale-install upgrade --version 0.28.0
+headscale-install upgrade --version 0.29.8
 ```
 
 `--server-url` переписывает `server_url` в восстановленном конфиге.
