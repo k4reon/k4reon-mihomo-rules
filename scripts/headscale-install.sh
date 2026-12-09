@@ -89,6 +89,7 @@ Usage:
   headscale-install                       interactive menu
   headscale-install install [options]     install a new Headscale
   headscale-install restore [options]     restore Headscale from a backup
+  headscale-install upgrade [--version V] upgrade one minor version
   headscale-install headplane             install / update Headplane
   headscale-install backup-tool           install headscale-backup
   headscale-install status                show installed state
@@ -107,6 +108,10 @@ Restore options:
   --domain DOMAIN
   --version VERSION          default: 0.27.1
   --email EMAIL
+  --yes
+
+Upgrade options:
+  --version VERSION          default: latest
   --yes
 
 IP mode is only allowed for a new database. Restore always uses a domain.
@@ -871,6 +876,53 @@ cmd_restore() {
     cmd_status
 }
 
+cmd_upgrade() {
+    local version=""
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --version) version="$2"; shift ;;
+            --yes) ASSUME_YES=1 ;;
+            *) die "неизвестный параметр: $1" ;;
+        esac
+        shift
+    done
+
+    is_root || die "run as root"
+    enable_logging
+
+    [ -n "$INSTALL_URL" ] || die "Headscale не установлен"
+    [ -n "$version" ] || version=$(ask "Новая версия Headscale" "$(latest_headscale_version)")
+    version=$(normalize_version "$version")
+
+    local current="${INSTALL_VERSION#v}"
+    local cmaj cmin cpatch nmaj nmin npatch
+    IFS=. read -r cmaj cmin cpatch <<< "$current"
+    IFS=. read -r nmaj nmin npatch <<< "$version"
+
+    if [ "$nmaj" -lt "$cmaj" ] || { [ "$nmaj" -eq "$cmaj" ] && [ "$nmin" -lt "$cmin" ]; }; then
+        die "понижение версии запрещено"
+    fi
+    if [ "$nmaj" -ne "$cmaj" ] || [ "$nmin" -gt "$((cmin + 1))" ]; then
+        die "нельзя перескакивать minor-версию: сначала обнови до следующей"
+    fi
+
+    confirm "Обновить Headscale v$current -> v$version? Перед этим будет сделан бэкап." "Y" \
+        || return 0
+
+    if [ -x "$BACKUP_TOOL" ]; then
+        "$BACKUP_TOOL" backup || die "бэкап не удался, обновление остановлено"
+    else
+        confirm "backup-скрипт не установлен. Продолжить без бэкапа?" "N" || return 0
+    fi
+
+    INSTALL_VERSION="$version"
+    start_headscale
+    write_state
+    log "Headscale обновлён: v$version"
+    cmd_status
+}
+
 cmd_status() {
     is_root || die "run as root"
     echo "========================================"
@@ -959,21 +1011,23 @@ main_menu() {
         echo "----------------------------------------"
         echo "  1) Установить Headscale (новая база)"
         echo "  2) Восстановить из архива"
-        echo "  3) Установить Headplane"
-        echo "  4) Установить backup-скрипт"
-        echo "  5) Статус"
-        echo "  6) Удалить контейнеры"
+        echo "  3) Обновить Headscale"
+        echo "  4) Установить Headplane"
+        echo "  5) Установить backup-скрипт"
+        echo "  6) Статус"
+        echo "  7) Удалить контейнеры"
         echo "  0) Выход"
         read -r -p "Выбор: " choice
         case "$choice" in
             1) cmd_install ;;
             2) cmd_restore ;;
-            3) cmd_headplane ;;
-            4) cmd_backup_tool ;;
-            5) cmd_status ;;
-            6) cmd_uninstall ;;
+            3) cmd_upgrade ;;
+            4) cmd_headplane ;;
+            5) cmd_backup_tool ;;
+            6) cmd_status ;;
+            7) cmd_uninstall ;;
             0) exit 0 ;;
-            *) echo "Введите 1–6 или 0." ;;
+            *) echo "Введите 1–7 или 0." ;;
         esac
     done
 }
@@ -986,6 +1040,10 @@ case "${1:-}" in
     restore)
         shift
         cmd_restore "$@"
+        ;;
+    upgrade)
+        shift
+        cmd_upgrade "$@"
         ;;
     headplane)
         cmd_headplane
