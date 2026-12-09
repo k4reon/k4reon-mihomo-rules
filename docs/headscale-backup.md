@@ -30,15 +30,49 @@ PostgreSQL не поддерживается: `detect`/`setup` скажут об
 
 ## Установка
 
+Одна строка, дальше — меню:
+
 ```sh
-wget -O /tmp/headscale-backup.sh \
-  https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/headscale-backup.sh
-chmod +x /tmp/headscale-backup.sh
-/tmp/headscale-backup.sh detect
-/tmp/headscale-backup.sh setup
+wget -4 -qO /tmp/headscale-backup.sh \
+  https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/headscale-backup.sh && \
+  bash /tmp/headscale-backup.sh
+```
+
+Откроется меню. Выбери `1) Установить / настроить`.
+
+`-4` нужен, потому что на некоторых серверах `wget` зависает на IPv6
+до `raw.githubusercontent.com`. Альтернатива:
+
+```sh
+curl -4 -fL -o /tmp/headscale-backup.sh \
+  https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/headscale-backup.sh && \
+  bash /tmp/headscale-backup.sh
 ```
 
 `setup` сам скопирует скрипт в `/usr/local/sbin/headscale-backup`.
+
+## Меню
+
+```text
+========================================
+ Headscale Backup
+========================================
+ Headscale:  systemd, v0.27.1
+ Узлов:      90
+ Архивов:    5
+ Расписание: *-*-* 03:00:00 Europe/Moscow
+ Telegram:   включён
+----------------------------------------
+  1) Установить / настроить
+  2) Сделать бэкап
+  3) Показать архивы
+  4) Проверить последний архив
+  5) Расписание
+  6) Telegram
+  7) Показать настройки
+  8) Удалить установку
+  0) Выход
+```
 
 ## Что спрашивает setup
 
@@ -54,6 +88,7 @@ chmod +x /tmp/headscale-backup.sh
 ## Команды
 
 ```sh
+headscale-backup              # меню
 headscale-backup detect
 headscale-backup setup
 headscale-backup backup
@@ -63,7 +98,7 @@ headscale-backup schedule show
 headscale-backup schedule remove
 headscale-backup telegram-test
 headscale-backup telegram-send
-headscale-backup menu
+headscale-backup uninstall
 ```
 
 ## Расписание

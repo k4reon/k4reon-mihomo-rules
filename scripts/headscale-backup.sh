@@ -732,6 +732,253 @@ confirm() {
     esac
 }
 
+live_nodes_count() {
+    local count
+    count=$(hs_cmd nodes list -o json 2>/dev/null | python3 -c 'import json, sys; data = json.load(sys.stdin); print(len(data) if isinstance(data, list) else len(data.get("nodes", [])))' 2>/dev/null || true)
+    if [ -n "$count" ]; then
+        printf '%s' "$count"
+    else
+        printf '?'
+    fi
+}
+
+print_header() {
+    echo "========================================"
+    echo " Headscale Backup"
+    echo "========================================"
+}
+
+print_status() {
+    if [ -z "$MODE" ]; then
+        echo " Статус:     не настроен"
+        return 0
+    fi
+
+    local version nodes archives timer telegram
+    version=$(headscale_version)
+    nodes=$(live_nodes_count)
+    archives=$(find "$BACKUP_DIR" -maxdepth 1 -name 'headscale-backup-*.tar.gz' 2>/dev/null | wc -l)
+    if [ -f "$TIMER_FILE" ]; then
+        timer=$(grep '^OnCalendar=' "$TIMER_FILE" | cut -d= -f2-)
+    else
+        timer="нет"
+    fi
+    if [ "${TELEGRAM_ENABLED:-0}" = "1" ]; then
+        telegram="включён"
+    else
+        telegram="выключен"
+    fi
+
+    echo " Headscale:  $MODE, $version"
+    echo " Узлов:      $nodes"
+    echo " Архивов:    $archives"
+    echo " Расписание: $timer"
+    echo " Telegram:   $telegram"
+}
+
+print_schedule() {
+    if [ -f "$TIMER_FILE" ]; then
+        echo "  OnCalendar: $(grep '^OnCalendar=' "$TIMER_FILE" | cut -d= -f2-)"
+        echo "  Persistent: $(grep '^Persistent=' "$TIMER_FILE" | cut -d= -f2-)"
+    else
+        echo "  нет"
+    fi
+}
+
+write_telegram_config() {
+    cat > "$TELEGRAM_CONFIG" <<EOF
+TELEGRAM_ENABLED=$TELEGRAM_ENABLED
+TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN"
+TELEGRAM_CHAT_ID="$TELEGRAM_CHAT_ID"
+EOF
+    chmod 600 "$TELEGRAM_CONFIG"
+}
+
+telegram_configure() {
+    local token chat old_enabled old_token old_chat
+    old_enabled="${TELEGRAM_ENABLED:-0}"
+    old_token="${TELEGRAM_BOT_TOKEN:-}"
+    old_chat="${TELEGRAM_CHAT_ID:-}"
+
+    if [ -n "$old_token" ]; then
+        read -r -p "Токен бота (Enter — оставить текущий): " token
+    else
+        read -r -p "Токен бота: " token
+    fi
+    [ -n "$token" ] || token="$old_token"
+
+    if [ -n "$old_chat" ]; then
+        read -r -p "chat_id [$old_chat]: " chat
+    else
+        read -r -p "chat_id: " chat
+    fi
+    [ -n "$chat" ] || chat="$old_chat"
+
+    [ -n "$token" ] || { echo "Токен пустой."; return 1; }
+    [ -n "$chat" ] || { echo "chat_id пустой."; return 1; }
+
+    TELEGRAM_ENABLED=1
+    TELEGRAM_BOT_TOKEN="$token"
+    TELEGRAM_CHAT_ID="$chat"
+    if telegram_message "Headscale backup: setup test"; then
+        write_telegram_config
+        echo "Telegram настроен."
+        return 0
+    fi
+
+    TELEGRAM_ENABLED="$old_enabled"
+    TELEGRAM_BOT_TOKEN="$old_token"
+    TELEGRAM_CHAT_ID="$old_chat"
+    echo "Не прошло. Проверь токен и chat_id."
+    return 1
+}
+
+telegram_disable() {
+    confirm "Отключить Telegram?" "N" || return 0
+    TELEGRAM_ENABLED=0
+    TELEGRAM_BOT_TOKEN=""
+    TELEGRAM_CHAT_ID=""
+    write_telegram_config
+    echo "Telegram отключён."
+}
+
+schedule_menu() {
+    local time day
+    if [ ! -x "$INSTALL_PATH" ]; then
+        echo "Сначала установи скрипт: пункт 1."
+        return 0
+    fi
+
+    while :; do
+        print_header
+        echo " Расписание"
+        print_schedule
+        echo "----------------------------------------"
+        echo "  1) Ежедневно"
+        echo "  2) Еженедельно"
+        echo "  3) Ежемесячно"
+        echo "  4) Показать"
+        echo "  5) Удалить"
+        echo "  0) Назад"
+        read -r -p "Выбор: " choice
+        case "$choice" in
+            1)
+                time=$(ask "Время (МСК)" "03:00")
+                validate_time "$time" || { echo "Неверное время."; continue; }
+                write_timer daily "$time"
+                ;;
+            2)
+                time=$(ask "Время (МСК)" "03:00")
+                validate_time "$time" || { echo "Неверное время."; continue; }
+                day=$(ask "День недели (0/7=Вс, 1=Пн ... 6=Сб)" "0")
+                [[ "$day" =~ ^[0-7]$ ]] || { echo "Неверный день."; continue; }
+                write_timer weekly "$time" "$day"
+                ;;
+            3)
+                time=$(ask "Время (МСК)" "03:00")
+                validate_time "$time" || { echo "Неверное время."; continue; }
+                day=$(ask "День месяца (1-31, лучше 1-28)" "1")
+                [[ "$day" =~ ^([1-9]|[12][0-9]|3[01])$ ]] || { echo "Неверный день."; continue; }
+                write_timer monthly "$time" 0 "$day"
+                ;;
+            4) show_timer ;;
+            5) confirm "Удалить расписание?" "N" && remove_timer ;;
+            0) return 0 ;;
+            *) echo "Введите 1–5 или 0." ;;
+        esac
+    done
+}
+
+telegram_menu() {
+    while :; do
+        print_header
+        echo " Telegram"
+        if [ "${TELEGRAM_ENABLED:-0}" = "1" ]; then
+            echo "  Статус: включён"
+        else
+            echo "  Статус: выключен"
+        fi
+        echo "----------------------------------------"
+        echo "  1) Настроить / изменить"
+        echo "  2) Отправить тест"
+        echo "  3) Отправить последний архив"
+        echo "  4) Отключить"
+        echo "  0) Назад"
+        read -r -p "Выбор: " choice
+        case "$choice" in
+            1) telegram_configure ;;
+            2)
+                telegram_ready || { echo "Telegram не настроен."; continue; }
+                if telegram_message "Headscale backup: test $(date '+%F %T')"; then
+                    echo "OK"
+                else
+                    echo "Ошибка отправки."
+                fi
+                ;;
+            3) telegram_send_latest || true ;;
+            4) telegram_disable ;;
+            0) return 0 ;;
+            *) echo "Введите 1–4 или 0." ;;
+        esac
+    done
+}
+
+uninstall_all() {
+    echo "Будут удалены: таймер, сервис, конфиг, Telegram-настройки и скрипт."
+    echo "Архивы в $BACKUP_DIR останутся."
+    confirm "Удалить установку?" "N" || return 0
+    remove_timer
+    rm -f "$TIMER_SERVICE" "$TIMER_FILE" "$CONFIG" "$TELEGRAM_CONFIG" "$INSTALL_PATH"
+    systemctl daemon-reload 2>/dev/null || true
+    echo "Удалено."
+    exit 0
+}
+
+main_menu() {
+    is_root || die "run as root"
+    enable_logging
+
+    while :; do
+        print_header
+        print_status
+        echo "----------------------------------------"
+        echo "  1) Установить / настроить"
+        echo "  2) Сделать бэкап"
+        echo "  3) Показать архивы"
+        echo "  4) Проверить последний архив"
+        echo "  5) Расписание"
+        echo "  6) Telegram"
+        echo "  7) Показать настройки"
+        echo "  8) Удалить установку"
+        echo "  0) Выход"
+        read -r -p "Выбор: " choice
+        case "$choice" in
+            1) setup ;;
+            2)
+                if [ -n "$MODE" ]; then
+                    backup
+                else
+                    echo "Сначала настрой: пункт 1."
+                fi
+                ;;
+            3) list_backups ;;
+            4) check_latest ;;
+            5) schedule_menu ;;
+            6) telegram_menu ;;
+            7)
+                if [ -n "$MODE" ]; then
+                    detect_print
+                else
+                    echo "Headscale не настроен."
+                fi
+                ;;
+            8) uninstall_all ;;
+            0) exit 0 ;;
+            *) echo "Введите 1–8 или 0." ;;
+        esac
+    done
+}
+
 setup() {
     local yes=0 install=0 backup_now=0 no_telegram=0
     local set_mode="" set_config="" set_data="" set_service="" set_container=""
@@ -767,6 +1014,11 @@ setup() {
 
     enable_logging
 
+    echo
+    echo "========================================"
+    echo " Headscale Backup: настройка"
+    echo "========================================"
+
     local rc=0
     if detect_all; then
         :
@@ -785,8 +1037,18 @@ setup() {
     [ -n "$set_container" ] && CONTAINER="$set_container"
     [ -n "$set_config" ] && CONFIG_FILE="$set_config"
     [ -n "$set_data" ] && DATA_DIR="$set_data"
-    [ -n "$set_backup_dir" ] && BACKUP_DIR="$set_backup_dir"
+    if [ -n "$set_backup_dir" ]; then
+        case "$set_backup_dir" in
+            /*) BACKUP_DIR="$set_backup_dir" ;;
+            *) die "--backup-dir должен быть абсолютным путём" ;;
+        esac
+    fi
     [ -n "$set_keep" ] && KEEP="$set_keep"
+
+    case "$BACKUP_DIR" in
+        /*) ;;
+        *) BACKUP_DIR="/root/backups/headscale" ;;
+    esac
 
     if [ "$MODE" = "docker" ] && [ -z "$CONTAINER" ]; then
         die "container is not set"
@@ -794,10 +1056,19 @@ setup() {
     [ "$DB_TYPE" = "sqlite" ] || die "only SQLite is supported"
 
     if [ "$yes" -eq 0 ]; then
+        echo
+        echo "=== 1. Определение ==="
         detect_print
         echo
+        echo "=== 2. Пути и хранение ==="
         confirm "Всё верно?" "Y" || die "используй --config/--data/--mode для ручной настройки"
-        BACKUP_DIR=$(ask "Куда складывать бэкапы" "$BACKUP_DIR")
+        while :; do
+            BACKUP_DIR=$(ask "Куда складывать бэкапы" "$BACKUP_DIR")
+            case "$BACKUP_DIR" in
+                /*) break ;;
+                *) echo "Нужен абсолютный путь, например /root/backups/headscale." ;;
+            esac
+        done
         KEEP=$(ask "Сколько архивов хранить" "$KEEP")
     fi
 
@@ -805,6 +1076,8 @@ setup() {
         die "KEEP должен быть числом"
     fi
 
+    echo
+    echo "=== 3. Telegram ==="
     if [ "$no_telegram" -eq 1 ]; then
         TELEGRAM_ENABLED=0
     elif [ -n "$set_tg_token" ] || [ -n "$set_tg_chat" ]; then
@@ -835,6 +1108,8 @@ setup() {
         fi
     fi
 
+    echo
+    echo "=== 4. Расписание ==="
     if [ -n "$set_schedule" ]; then
         SCHEDULE_MODE="$set_schedule"
     elif [ "$yes" -eq 0 ]; then
@@ -865,6 +1140,8 @@ setup() {
         fi
     fi
 
+    echo
+    echo "=== 5. Установка ==="
     if [ "$yes" -eq 0 ] && [ "$install" -eq 0 ]; then
         if [ "$0" != "$INSTALL_PATH" ]; then
             confirm "Установить скрипт в $INSTALL_PATH?" "Y" && install=1
@@ -911,6 +1188,8 @@ EOF
         remove_timer
     fi
 
+    echo
+    echo "=== 6. Тестовый бэкап ==="
     if [ "$yes" -eq 0 ]; then
         confirm "Сделать бэкап сейчас?" "Y" && backup_now=1
     fi
@@ -939,29 +1218,7 @@ schedule_cmd() {
 }
 
 menu() {
-    enable_logging
-    while :; do
-        echo
-        echo "Headscale backup"
-        echo "  1) Сделать бэкап"
-        echo "  2) Показать архивы"
-        echo "  3) Проверить последний архив"
-        echo "  4) Расписание"
-        if [ "${TELEGRAM_ENABLED:-0}" = "1" ]; then
-            echo "  5) Отправить последний архив в Telegram"
-        fi
-        echo "  0) Выход"
-        read -r -p "Выбор: " choice
-        case "$choice" in
-            1) backup ;;
-            2) list_backups ;;
-            3) check_latest ;;
-            4) show_timer ;;
-            5) telegram_send_latest || true ;;
-            0) exit 0 ;;
-            *) echo "Введите 1–5 или 0." ;;
-        esac
-    done
+    main_menu
 }
 
 case "${1:-}" in
@@ -1004,11 +1261,18 @@ case "${1:-}" in
         telegram_send_latest || exit 1
         ;;
     menu)
-        menu
+        main_menu
+        ;;
+    uninstall)
+        uninstall_all
         ;;
     "")
-        usage
-        exit 1
+        if [ -t 0 ]; then
+            main_menu
+        else
+            usage
+            exit 1
+        fi
         ;;
     *)
         usage
