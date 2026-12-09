@@ -1,0 +1,124 @@
+# Гостевая Wi-Fi сеть
+
+Скрипт: `scripts/install-guest-wifi.sh`.
+
+Делает отдельную сеть `guest` с собственным DHCP и firewall, SSID на всех
+radio и **исключает гостевую подсеть из SSClash** (Go / SSClash 4).
+
+## Запуск
+
+```sh
+wget -O /tmp/install-guest-wifi.sh \
+  https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/install-guest-wifi.sh
+sh /tmp/install-guest-wifi.sh
+```
+
+Меню:
+
+```text
+1) Создать / обновить гостевую сеть
+2) Проверить состояние
+3) Сделать QR-код для печати
+4) Удалить гостевую сеть
+0) Выйти
+```
+
+При создании спрашивает:
+
+```text
+Имя гостевой сети (SSID) [Kavaka-Guest]:
+Пароль Wi-Fi (мин. 8 символов):
+Повторите пароль:
+Подсеть [192.168.30.1/24]:
+DNS для гостей [8.8.8.8,77.88.8.8]:
+```
+
+Пароль вводится **открыто** и дважды, как просил.
+
+Без вопросов:
+
+```sh
+sh /tmp/install-guest-wifi.sh --ssid "Kavaka-Guest" --password "..." --yes
+sh /tmp/install-guest-wifi.sh --status
+sh /tmp/install-guest-wifi.sh --qr        # только QR по текущей сети
+sh /tmp/install-guest-wifi.sh --uninstall --yes
+sh /tmp/install-guest-wifi.sh --dry-run
+```
+
+## Что настраивается
+
+```text
+сеть guest:    192.168.30.1/24, type bridge (br-guest)
+DHCP:          100–199, lease 2h
+DNS:           8.8.8.8,77.88.8.8
+IPv6:          отключён
+SSID:          на всех radio, psk2, isolate=1
+firewall:      input REJECT, forward REJECT
+               разрешены только DHCP (67) и DNS (53)
+               forwarding guest → wan
+               доступа guest → lan нет
+```
+
+Ключевой момент — `network.guest.type='bridge'`. Без него netifd поднимает
+гостевую сеть только на одном radio, а второй SSID остаётся без IP.
+
+## SSClash
+
+- **SSClash-Go**: подсеть добавляется в `BYPASS_SOURCES`
+  (`/opt/clash/.ssclash/settings`). TPROXY её не перехватывает, включая DNS.
+- **SSClash 4**: в `inet clash`/`CLASH_MARK` добавляются nft-правила
+  `ip saddr/daddr <subnet> meta mark set 0x2`; создаётся init-скрипт
+  `guest-wifi-bypass` для восстановления после загрузки.
+- Если SSClash нет — обход не нужен.
+
+После обновления SSClash 4 правку nft нужно повторить (запустить скрипт
+ещё раз), пакет может перезаписать init-скрипт.
+
+## QR-код
+
+При создании (или пунктом 3 / `--qr`) скрипт делает QR:
+
+```text
+WIFI:T:WPA;S:<SSID>;P:<password>;;
+```
+
+Файлы:
+
+```text
+/www/guest-wifi-card.html   — карточка для печати
+/www/guest-wifi-qr.svg      — QR в SVG
+/www/guest-wifi-qr.png      — PNG, если поддерживается qrencode
+/root/...                   — те же файлы, chmod 600
+```
+
+Открыть с LAN:
+
+```text
+http://192.168.21.1/guest-wifi-card.html
+```
+
+Гостям эта страница недоступна: зона `guest` имеет `input REJECT`, а
+исключение для 53/67 не открывает LuCI/веб-сервер.
+
+Если `qrencode` не установлен, скрипт предложит поставить его (~24 КБ).
+При `--yes` установит сам. Если поставить не удалось — выведет строку
+`WIFI:...` для генерации QR вручную.
+
+## Проверка
+
+- телефон получает `192.168.30.100–199`, шлюз `192.168.30.1`;
+- `https://ifconfig.me` показывает IP провайдера, не прокси;
+- в SSClash → Соединения нет источников `192.168.30.x`;
+- `192.168.21.1` и LuCI с гостя не открываются;
+- гости не видят друг друга (`isolate`).
+
+## Удаление
+
+Пункт 4 или `--uninstall --yes`:
+
+- удаляет SSID на radio, `network.guest`, `dhcp.guest`;
+- удаляет зону и правила firewall `guest`;
+- убирает гостевую подсеть из обхода SSClash;
+- удаляет QR-файлы.
+
+Перед изменениями скрипт делает бэкап в `/root/guest-wifi-bak-*`.
