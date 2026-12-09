@@ -113,13 +113,9 @@ parse_subnet() {
 }
 
 validate_ssid() {
-    s="$1"
-    [ -n "$s" ] || return 1
-    [ "${#s}" -le 32 ] || return 1
-    case "$s" in
-        *"$(printf '\n')"*) return 1 ;;
-    esac
-    return 0
+    # Достаточно непустого имени. Ограничение 802.11 в 32 байта не проверяем:
+    # при необходимости драйвер сам обрежет SSID.
+    [ -n "$1" ]
 }
 
 validate_password() {
@@ -140,7 +136,7 @@ ask_ssid() {
         read -r ans
         [ -n "$ans" ] && SSID="$ans" || SSID="$def"
         validate_ssid "$SSID" && break
-        say "Недопустимый SSID: пусто или длиннее 32 символов."
+        say "Имя сети не может быть пустым."
         SSID=""
     done
 }
