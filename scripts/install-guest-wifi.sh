@@ -252,11 +252,22 @@ check_subnet_conflict() {
 backup_configs() {
     bk="/root/guest-wifi-bak-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$bk" || return 1
-    for f in /etc/config/network /etc/config/dhcp /etc/config/wireless /etc/config/firewall; do
+    chmod 700 "$bk" 2>/dev/null || true
+
+    for f in /etc/config/network /etc/config/dhcp /etc/config/wireless /etc/config/firewall \
+             /etc/config/clash /etc/config/ssclash \
+             /opt/clash/config.yaml /opt/clash/.ssclash/settings; do
         [ -f "$f" ] && cp "$f" "$bk"/ 2>/dev/null || true
     done
-    [ -f /opt/clash/.ssclash/settings ] && cp /opt/clash/.ssclash/settings "$bk"/ 2>/dev/null || true
-    say "  бэкап: $bk"
+
+    find "$bk" -type f -exec chmod 600 {} \; 2>/dev/null || true
+
+    # Храним только 5 последних бэкапов этого скрипта.
+    ls -1dt /root/guest-wifi-bak-* 2>/dev/null | tail -n +6 | while read -r old; do
+        [ -n "$old" ] && rm -rf "$old" 2>/dev/null || true
+    done
+
+    say "  бэкап: $bk (хранятся 5 последних)"
     return 0
 }
 

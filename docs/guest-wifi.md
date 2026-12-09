@@ -121,4 +121,24 @@ http://192.168.21.1/guest-wifi-card.html
 - убирает гостевую подсеть из обхода SSClash;
 - удаляет QR-файлы.
 
-Перед изменениями скрипт делает бэкап в `/root/guest-wifi-bak-*`.
+Перед изменениями скрипт делает бэкап в
+`/root/guest-wifi-bak-YYYYMMDD-HHMMSS/`:
+
+- `/etc/config/network`, `dhcp`, `wireless`, `firewall`;
+- `/etc/config/clash` / `ssclash`, если есть;
+- `/opt/clash/config.yaml` (SSClash 4/Go);
+- `/opt/clash/.ssclash/settings` (SSClash-Go).
+
+Права: каталог `700`, файлы `600`. Хранятся только **5 последних**
+бэкапов этого скрипта, старые удаляются. Один бэкап занимает ~15–50 КБ
+(зависит от размера `config.yaml`).
+
+Бэкап не откатывается автоматически — это ручная страховка:
+
+```sh
+cp /root/guest-wifi-bak-.../network   /etc/config/network
+cp /root/guest-wifi-bak-.../dhcp      /etc/config/dhcp
+cp /root/guest-wifi-bak-.../wireless  /etc/config/wireless
+cp /root/guest-wifi-bak-.../firewall  /etc/config/firewall
+wifi reload; /etc/init.d/network reload; /etc/init.d/dnsmasq restart; /etc/init.d/firewall reload
+```
