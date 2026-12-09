@@ -88,9 +88,10 @@ dist/lists/  полные объединённые списки в читаем�
 rules/       локальные добавления по категориям + denylist
 scripts/     merge.py — слияние и фильтрация; memory-limit.sh — память SSClash-Go;
              install-ssclash.sh, install-theme.sh, install-mesh.sh, install-guest-wifi.sh,
-             headscale-backup.sh
+             headscale-install.sh, headscale-backup.sh
 docs/        ssclash-notion.md — гайд, ssclash-install.md — скрипт установки,
-             mesh.md, guest-wifi.md, theme.md, headscale-backup.md — бэкап Headscale
+             mesh.md, guest-wifi.md, theme.md,
+             headscale-install.md, headscale-backup.md — Headscale
 sources.json откуда брать публичные списки
 build.ps1 / build.sh
 ```

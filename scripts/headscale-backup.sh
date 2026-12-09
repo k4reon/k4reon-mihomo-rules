@@ -70,7 +70,7 @@ Usage:
   headscale-backup detect              show detected Headscale setup
   headscale-backup setup [options]     interactive first-time setup
   headscale-backup backup              create a backup
-  headscale-backup restore [latest|PATH] [--dry-run]
+  headscale-backup restore [latest|PATH] [--dry-run] [--server-url URL]
                                        restore config and database
   headscale-backup list                list backups
   headscale-backup check               verify the latest backup
@@ -842,14 +842,22 @@ restore_on_error() {
 }
 
 restore_cmd() {
-    local arg="" dry_run=0 a file integrity pre ts real_int
-    for a in "$@"; do
-        case "$a" in
-            --dry-run) dry_run=1 ;;
-            "") ;;
-            *) [ -z "$arg" ] && arg="$a" ;;
+    local arg="" dry_run=0 set_server_url="" a file integrity pre ts real_int
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --dry-run) dry_run=1; shift ;;
+            --server-url) set_server_url="${2:-}"; shift 2 ;;
+            "") shift ;;
+            *) [ -z "$arg" ] && arg="$1"; shift ;;
         esac
     done
+
+    if [ -n "$set_server_url" ]; then
+        case "$set_server_url" in
+            http://*|https://*) ;;
+            *) die "--server-url должен начинаться с http:// или https://" ;;
+        esac
+    fi
 
     enable_logging
 
@@ -958,6 +966,21 @@ restore_cmd() {
         log "в архиве нет $DATA_DIR/db.sqlite"
         restore_rollback
         die "restore не удался"
+    fi
+
+    if [ -n "$set_server_url" ]; then
+        log "меняю server_url на $set_server_url"
+        python3 - "$CONFIG_FILE" "$set_server_url" <<'PY'
+import re
+import sys
+
+path, url = sys.argv[1], sys.argv[2]
+text = open(path, encoding="utf-8").read()
+new, count = re.subn(r"(?m)^server_url:.*$", f'server_url: "{url}"', text, count=1)
+if count != 1:
+    raise SystemExit("server_url not found in config")
+open(path, "w", encoding="utf-8").write(new)
+PY
     fi
 
     if id headscale >/dev/null 2>&1; then

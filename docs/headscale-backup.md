@@ -98,6 +98,7 @@ headscale-backup backup
 headscale-backup restore                 # выбрать архив из списка
 headscale-backup restore latest          # последний архив
 headscale-backup restore /root/backups/headscale/headscale-backup-....tar.gz
+headscale-backup restore latest --server-url https://new.domain
 headscale-backup restore --dry-run       # только проверить, ничего не менять
 headscale-backup list
 headscale-backup check
@@ -128,6 +129,17 @@ headscale-backup uninstall
 
 `--dry-run` проверяет архив и показывает, куда он будет восстановлен,
 но Headscale не останавливает и файлы не меняет.
+
+`--server-url` заменяет `server_url` в восстановленном конфиге. Нужен
+при переезде на другой домен:
+
+```sh
+headscale-backup restore latest --server-url https://new.example.com
+```
+
+Версия Headscale на новом сервере должна совпадать с версией архива.
+Начиная с 0.29 перескок через minor-версию запрещён, поэтому архив
+0.27.1 нельзя восстановить сразу в 0.29.
 
 Для боевого сервера безопасный тест: сделать свежий бэкап и сразу
 восстановить именно его — данные не откатываются, но полный путь

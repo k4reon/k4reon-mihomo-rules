@@ -1,0 +1,245 @@
+# Headscale install
+
+Скрипт: [`scripts/headscale-install.sh`](../scripts/headscale-install.sh).
+
+Один файл для установки нового сервера Headscale: пакеты, Docker,
+nginx, certbot, Headplane и backup-скрипт. Ставится на чистую
+Ubuntu/Debian.
+
+## Что устанавливает
+
+```text
+Docker            — если ещё не установлен
+Headscale         — контейнер, host network
+nginx             — на хосте
+certbot           — на хосте, webroot + автопродление
+Headplane         — отдельным пунктом, контейнер
+headscale-backup  — отдельным пунктом
+```
+
+Headscale и Headplane работают в Docker. nginx и certbot остаются на
+хосте: так проще и надёжнее автопродление сертификатов.
+
+Данные Headscale лежат на хосте:
+
+```text
+/etc/headscale
+/var/lib/headscale
+```
+
+Это те же пути, что и у systemd-установки, поэтому backup и restore
+работают без изменений.
+
+## Требования
+
+- Ubuntu или Debian, root;
+- свободные 80 и 443;
+- для домена — A-запись, указывающая на сервер;
+- доступ в интернет для GitHub, Docker Hub и Let's Encrypt.
+
+## Установка
+
+```sh
+wget -4 -qO /tmp/headscale-install.sh \
+  https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/headscale-install.sh && \
+  bash /tmp/headscale-install.sh
+```
+
+Откроется меню. Дальше — `1) Установить Headscale (новая база)`.
+
+## Меню
+
+```text
+========================================
+ Headscale Installer
+========================================
+ Режим:     domain
+ Адрес:     https://hs.example.com
+ Версия:    0.29.8
+----------------------------------------
+  1) Установить Headscale (новая база)
+  2) Восстановить из архива
+  3) Установить Headplane
+  4) Установить backup-скрипт
+  5) Статус
+  6) Удалить контейнеры
+  0) Выход
+```
+
+## Новая база: домен или IP
+
+При установке скрипт спрашивает:
+
+```text
+1) Домен (HTTPS, certbot)
+2) IP (только новая база, без TLS)
+```
+
+### Домен
+
+- `server_url: https://domain`;
+- nginx слушает 80 и 443;
+- certbot выпускает сертификат через webroot;
+- HTTP автоматически перенаправляется на HTTPS;
+- сертификат продлевается `certbot.timer`.
+
+### IP
+
+- `server_url: http://IP`;
+- nginx слушает только 80;
+- без сертификата и редиректа.
+
+IP-режим разрешён только для новой базы. Restore всегда использует
+домен. Учти: Tailscale-клиенты в ряде случаев ожидают HTTPS на 443,
+поэтому IP-режим подходит для тестов, а не для постоянной работы.
+
+## Версии Headscale
+
+Для новой базы по умолчанию ставится latest.
+
+Для restore версия фиксируется: скрипт спросит её и по умолчанию
+предложит `0.27.1`. Это важно:
+
+```text
+0.29 запрещает перескок 0.27 → 0.29
+0.29 требует обновляться по одной minor-версии
+```
+
+Если архив снят с 0.27.1, на новом сервере нужно сначала поднять
+0.27.1, восстановить данные, и только потом обновляться:
+
+```text
+0.27.1 → 0.28.0 → 0.29.x
+```
+
+Обновление лучше делать на новом сервере до переключения DNS, пока
+старый сервер ещё работает.
+
+## Что происходит при установке
+
+```text
+1. проверка ОС, архитектуры, root;
+2. установка недостающих пакетов;
+3. запуск Docker;
+4. скачивание config-example.yaml нужной версии;
+5. запись /etc/headscale/config.yaml;
+6. запуск контейнера headscale;
+7. проверка /health;
+8. выпуск сертификата (домен);
+9. настройка nginx;
+10. открытие 80/443 в ufw, если он активен.
+```
+
+## Headplane
+
+Отдельный пункт меню. Ставит контейнер
+`ghcr.io/tale/headplane:0.8.2`, генерирует:
+
+- `cookie_secret`;
+- API-ключ Headscale;
+- пароль basic auth для nginx.
+
+Панель доступна по адресу:
+
+```text
+https://domain/admin/
+```
+
+Логин и пароль один раз пишутся в:
+
+```text
+/root/headplane-credentials.txt
+```
+
+## Backup-скрипт
+
+Отдельный пункт меню. Скачивает `headscale-backup.sh`, кладёт в
+`/usr/local/sbin/headscale-backup` и пишет конфиг для Docker-режима:
+
+```text
+MODE="docker"
+CONTAINER="headscale"
+CONFIG_DIR="/etc/headscale"
+DATA_DIR="/var/lib/headscale"
+```
+
+Дальше можно настроить расписание и Telegram через меню
+`headscale-backup`.
+
+## Restore на новом сервере
+
+Порядок для переезда:
+
+```text
+0. Уменьшить TTL A-записи до 300 секунд.
+
+1. На старом сервере:
+   certbot + свежий бэкап.
+
+2. На новом сервере:
+   установить Headscale версии архива (например 0.27.1).
+
+3. Перенести /etc/letsencrypt со старого сервера на новый.
+   Тогда HTTPS работает ещё до переключения DNS.
+
+4. Восстановить архив:
+   headscale-backup restore /path/to/archive.tar.gz \
+     --server-url https://domain
+
+5. Проверить:
+   docker exec headscale headscale nodes list
+   curl --resolve domain:443:<новый_ip> https://domain/health
+
+6. Переключить A-запись на новый сервер.
+
+7. Убедиться, что узлы подключились, и только потом
+   остановить старый Headscale, отключить на нём
+   headscale-backup.timer и certbot.timer.
+```
+
+`--server-url` переписывает `server_url` в восстановленном конфиге.
+Если домен тот же, можно не указывать — значение не изменится.
+
+Если Headplane уже установлен, после restore нужно пересоздать
+API-ключ: база заменяется архивом, старый ключ перестаёт работать.
+Установщик делает это автоматически.
+
+## Откат
+
+Пока DNS не переключён, откат не нужен: старый сервер работает.
+
+После переключения:
+
+```text
+1. вернуть A-запись на старый IP;
+2. запустить старый Headscale;
+3. дождаться TTL.
+```
+
+Старый сервер лучше не удалять, пока новый не проработает хотя бы
+сутки.
+
+## Файлы
+
+```text
+/usr/local/sbin/headscale-backup
+/etc/headscale-backup.conf
+/etc/headscale/config.yaml
+/var/lib/headscale/
+/etc/headplane/config.yaml
+/etc/nginx/sites-available/headscale
+/etc/nginx/headplane.htpasswd
+/etc/letsencrypt/live/<domain>/
+/root/headplane-credentials.txt
+/root/backups/headscale/
+/var/log/headscale-install.log
+```
+
+## Ограничения
+
+- только Ubuntu/Debian;
+- IP-режим без TLS и только для новой базы;
+- restore требует совпадения версии Headscale с архивом;
+- nginx и certbot не контейнеризованы;
+- при переезде сертификат нужно либо выпустить заново, либо
+  перенести `/etc/letsencrypt` со старого сервера.
