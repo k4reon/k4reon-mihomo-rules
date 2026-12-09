@@ -3,6 +3,7 @@
 # One file: detect / setup / backup / list / check / schedule / telegram
 
 set -euo pipefail
+set -E
 umask 077
 
 VERSION="2.0"
@@ -30,6 +31,11 @@ TELEGRAM_CHAT_ID=""
 
 LOGGING_ENABLED=0
 SERVICE_STARTED=0
+RESTORE_ACTIVE=0
+RESTORE_PRE=""
+RESTORE_MOVED_DATA=0
+RESTORE_MOVED_CONFIG=0
+RESTORE_EXTRACTED=0
 
 if [ -r "$CONFIG" ]; then
     # shellcheck disable=SC1090
@@ -64,6 +70,8 @@ Usage:
   headscale-backup detect              show detected Headscale setup
   headscale-backup setup [options]     interactive first-time setup
   headscale-backup backup              create a backup
+  headscale-backup restore [latest|PATH] [--dry-run]
+                                       restore config and database
   headscale-backup list                list backups
   headscale-backup check               verify the latest backup
   headscale-backup schedule [show|remove]
@@ -570,6 +578,18 @@ telegram_test() {
     log "telegram: test message sent"
 }
 
+sqlite_integrity_file() {
+    local db="$1"
+    python3 - "$db" <<'PY' 2>/dev/null || echo error
+import sqlite3
+import sys
+
+conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+print(conn.execute("pragma integrity_check").fetchone()[0])
+conn.close()
+PY
+}
+
 verify_sqlite() {
     local file="$1"
     local tmp db integrity
@@ -707,6 +727,279 @@ check_latest() {
     log "sqlite integrity: $integrity"
     [ "$integrity" = "ok" ] || die "sqlite integrity check failed"
     log "backup is OK"
+}
+
+# ---------- restore ----------
+
+pick_restore_archive() {
+    local files=() sorted=() i choice nodes size
+    shopt -s nullglob
+    files=("$BACKUP_DIR"/headscale-backup-*.tar.gz)
+    shopt -u nullglob
+
+    if [ "${#files[@]}" -eq 0 ]; then
+        echo "Нет архивов в $BACKUP_DIR" >&2
+        return 1
+    fi
+
+    if [ ! -t 0 ]; then
+        echo "Нет терминала: укажи latest или путь к архиву." >&2
+        return 1
+    fi
+
+    mapfile -t sorted < <(ls -1t "${files[@]}")
+
+    echo "Доступные архивы:" >&2
+    for i in "${!sorted[@]}"; do
+        nodes=""
+        if [ -f "${sorted[$i]%.tar.gz}.nodes.txt" ]; then
+            nodes=", $(nodes_count "${sorted[$i]%.tar.gz}.nodes.txt") узлов"
+        fi
+        size=$(du -h "${sorted[$i]}" | cut -f1)
+        printf '  %d) %s (%s%s)\n' "$((i + 1))" "$(basename "${sorted[$i]}")" "$size" "$nodes" >&2
+    done
+
+    read -r -p "Номер архива [1]: " choice
+    choice="${choice:-1}"
+    if ! [[ "$choice" =~ ^[0-9]+$ ]] || [ "$choice" -lt 1 ] || [ "$choice" -gt "${#sorted[@]}" ]; then
+        echo "Неверный номер." >&2
+        return 1
+    fi
+
+    printf '%s' "${sorted[$((choice - 1))]}"
+}
+
+restore_info() {
+    local file="$1" nodes_file="${1%.tar.gz}.nodes.txt"
+    log "архив:   $(basename "$file")"
+    log "размер:  $(du -h "$file" | cut -f1)"
+    log "создан:  $(date -r "$file" '+%Y-%m-%d %H:%M:%S')"
+    if [ -f "$nodes_file" ]; then
+        log "узлов:   $(nodes_count "$nodes_file") (снимок на момент бэкапа)"
+    fi
+    log "sqlite:  $(verify_sqlite "$file")"
+}
+
+restore_check_paths() {
+    local file="$1" c d bad
+    c="${CONFIG_DIR#/}"
+    d="${DATA_DIR#/}"
+    bad=$(tar -tzf "$file" 2>/dev/null | awk -v c="$c" -v d="$d" '
+        {
+            p = $0
+            sub(/^\.\//, "", p)
+            sub(/^\//, "", p)
+            if (p == c || index(p, c "/") == 1) next
+            if (p == d || index(p, d "/") == 1) next
+            print p
+        }
+    ')
+    if [ -n "$bad" ]; then
+        log "архив содержит посторонние пути:"
+        printf '%s\n' "$bad" | head -n 5
+        return 1
+    fi
+    return 0
+}
+
+restore_rollback() {
+    trap - ERR
+    log "RESTORE: откат к pre-restore"
+
+    hs_stop >/dev/null 2>&1 || true
+
+    if [ "$RESTORE_EXTRACTED" -eq 1 ]; then
+        if [ "$CONFIG_DIR" != "$DATA_DIR" ]; then
+            rm -rf "$CONFIG_DIR"
+        fi
+        rm -rf "$DATA_DIR"
+    fi
+
+    if [ "$RESTORE_MOVED_CONFIG" -eq 1 ] && [ -d "$RESTORE_PRE/config" ]; then
+        rm -rf "$CONFIG_DIR"
+        mv "$RESTORE_PRE/config" "$CONFIG_DIR" || log "WARN: не удалось вернуть $CONFIG_DIR"
+    fi
+    if [ "$RESTORE_MOVED_DATA" -eq 1 ] && [ -d "$RESTORE_PRE/data" ]; then
+        rm -rf "$DATA_DIR"
+        mv "$RESTORE_PRE/data" "$DATA_DIR" || log "WARN: не удалось вернуть $DATA_DIR"
+    fi
+
+    RESTORE_ACTIVE=0
+    if [ "$SERVICE_STARTED" -eq 1 ]; then
+        hs_start >/dev/null 2>&1 || log "WARN: не удалось запустить Headscale после отката"
+    else
+        log "Headscale был остановлен до restore; оставляю остановленным"
+    fi
+}
+
+restore_on_error() {
+    local rc=$?
+    trap - ERR
+    if [ "$RESTORE_ACTIVE" -eq 1 ]; then
+        restore_rollback
+    fi
+    exit "$rc"
+}
+
+restore_cmd() {
+    local arg="" dry_run=0 a file integrity pre ts real_int
+    for a in "$@"; do
+        case "$a" in
+            --dry-run) dry_run=1 ;;
+            "") ;;
+            *) [ -z "$arg" ] && arg="$a" ;;
+        esac
+    done
+
+    enable_logging
+
+    if [ -z "$MODE" ]; then
+        detect_all >/dev/null 2>&1 || die "Headscale не найден; сначала setup"
+    fi
+    [ "$DB_TYPE" = "sqlite" ] || die "only SQLite is supported"
+    [ -n "$CONFIG_DIR" ] && [ "$CONFIG_DIR" != "/" ] || die "некорректный CONFIG_DIR"
+    [ -n "$DATA_DIR" ] && [ "$DATA_DIR" != "/" ] || die "некорректный DATA_DIR"
+
+    case "$BACKUP_DIR" in
+        "$CONFIG_DIR"|"$CONFIG_DIR"/*|"$DATA_DIR"|"$DATA_DIR"/*)
+            die "BACKUP_DIR не должен находиться внутри $CONFIG_DIR или $DATA_DIR"
+            ;;
+    esac
+
+    if [ "$arg" = "latest" ]; then
+        file=$(ls -1t "$BACKUP_DIR"/headscale-backup-*.tar.gz 2>/dev/null | head -n1 || true)
+        [ -n "$file" ] || die "нет архивов в $BACKUP_DIR"
+    elif [ -n "$arg" ]; then
+        [ -f "$arg" ] || die "архив не найден: $arg"
+        file=$(readlink -f "$arg")
+    else
+        file=$(pick_restore_archive) || return 1
+    fi
+
+    [ -f "$file" ] || die "архив не найден: $file"
+    tar -tzf "$file" >/dev/null 2>&1 || die "архив не читается: $file"
+
+    echo
+    restore_info "$file"
+    restore_check_paths "$file" || die "архив не соответствует путям $CONFIG_DIR и $DATA_DIR"
+
+    integrity=$(verify_sqlite "$file")
+    [ "$integrity" = "ok" ] || die "sqlite integrity: $integrity"
+
+    if [ "$dry_run" -eq 1 ]; then
+        echo
+        log "dry-run: будет восстановлено в $CONFIG_DIR и $DATA_DIR"
+        log "dry-run: Headscale не останавливаю и не меняю"
+        return 0
+    fi
+
+    if [ ! -t 0 ]; then
+        die "restore требует терминал; для проверки используй --dry-run"
+    fi
+
+    echo
+    echo "Будут заменены:"
+    echo "  $CONFIG_DIR"
+    echo "  $DATA_DIR"
+    echo "Текущие данные сохранятся в $BACKUP_DIR/pre-restore-*"
+    echo "Введи RESTORE для подтверждения:"
+    read -r a
+    [ "$a" = "RESTORE" ] || die "отменено"
+
+    ts=$(date '+%Y-%m-%d_%H-%M-%S')
+    pre="$BACKUP_DIR/pre-restore-$ts"
+    mkdir -p "$pre" || die "не удалось создать $pre"
+    chmod 700 "$pre"
+
+    SERVICE_STARTED=0
+    if hs_active; then
+        log "останавливаю Headscale"
+        hs_stop || die "не удалось остановить Headscale"
+        SERVICE_STARTED=1
+    fi
+
+    trap restore_on_error ERR
+    RESTORE_ACTIVE=1
+    RESTORE_PRE="$pre"
+    RESTORE_MOVED_CONFIG=0
+    RESTORE_MOVED_DATA=0
+    RESTORE_EXTRACTED=0
+
+    if [ "$CONFIG_DIR" = "$DATA_DIR" ]; then
+        if [ -e "$CONFIG_DIR" ]; then
+            log "сохраняю текущие данные: $pre/data"
+            mv "$CONFIG_DIR" "$pre/data"
+            RESTORE_MOVED_CONFIG=1
+            RESTORE_MOVED_DATA=1
+        fi
+    else
+        if [ -e "$CONFIG_DIR" ]; then
+            log "сохраняю текущий конфиг: $pre/config"
+            mv "$CONFIG_DIR" "$pre/config"
+            RESTORE_MOVED_CONFIG=1
+        fi
+        if [ -e "$DATA_DIR" ]; then
+            log "сохраняю текущие данные: $pre/data"
+            mv "$DATA_DIR" "$pre/data"
+            RESTORE_MOVED_DATA=1
+        fi
+    fi
+
+    log "распаковываю архив"
+    tar -xzf "$file" -C /
+    RESTORE_EXTRACTED=1
+
+    if [ ! -f "$CONFIG_FILE" ]; then
+        log "в архиве нет $CONFIG_FILE"
+        restore_rollback
+        die "restore не удался"
+    fi
+    if [ ! -f "$DATA_DIR/db.sqlite" ]; then
+        log "в архиве нет $DATA_DIR/db.sqlite"
+        restore_rollback
+        die "restore не удался"
+    fi
+
+    if id headscale >/dev/null 2>&1; then
+        chown -R headscale:headscale "$DATA_DIR" 2>/dev/null || true
+    fi
+    if [ "$CONFIG_DIR" != "$DATA_DIR" ]; then
+        chown -R root:root "$CONFIG_DIR" 2>/dev/null || true
+    fi
+    chmod 600 "$DATA_DIR/db.sqlite" 2>/dev/null || true
+
+    if ! hs_start; then
+        log "Headscale не запустился"
+        restore_rollback
+        die "restore не удался"
+    fi
+    sleep 2
+
+    if ! hs_active; then
+        log "Headscale не active после запуска"
+        restore_rollback
+        die "restore не удался"
+    fi
+
+    real_int=$(sqlite_integrity_file "$DATA_DIR/db.sqlite")
+    if [ "$real_int" != "ok" ] || ! hs_cmd nodes list >/dev/null 2>&1; then
+        log "проверка после restore не прошла (sqlite: $real_int)"
+        restore_rollback
+        die "restore не удался"
+    fi
+
+    trap - ERR
+    RESTORE_ACTIVE=0
+
+    if [ "$SERVICE_STARTED" -eq 0 ]; then
+        log "Headscale был остановлен до restore; останавливаю снова"
+        hs_stop >/dev/null 2>&1 || true
+    fi
+
+    log "restore завершён: $(basename "$file")"
+    log "sqlite integrity: $real_int"
+    log "предыдущие данные: $pre"
+    log "Headscale: $(hs_active && echo active || echo inactive)"
 }
 
 install_self() {
@@ -944,12 +1237,13 @@ main_menu() {
         echo "----------------------------------------"
         echo "  1) Установить / настроить"
         echo "  2) Сделать бэкап"
-        echo "  3) Показать архивы"
-        echo "  4) Проверить последний архив"
-        echo "  5) Расписание"
-        echo "  6) Telegram"
-        echo "  7) Показать настройки"
-        echo "  8) Удалить установку"
+        echo "  3) Восстановить из архива"
+        echo "  4) Показать архивы"
+        echo "  5) Проверить последний архив"
+        echo "  6) Расписание"
+        echo "  7) Telegram"
+        echo "  8) Показать настройки"
+        echo "  9) Удалить установку"
         echo "  0) Выход"
         read -r -p "Выбор: " choice
         case "$choice" in
@@ -961,20 +1255,28 @@ main_menu() {
                     echo "Сначала настрой: пункт 1."
                 fi
                 ;;
-            3) list_backups ;;
-            4) check_latest ;;
-            5) schedule_menu ;;
-            6) telegram_menu ;;
-            7)
+            3)
+                if [ -n "$MODE" ]; then
+                    restore_cmd "" || true
+                    read -r -p "Enter — продолжить..." _
+                else
+                    echo "Сначала настрой: пункт 1."
+                fi
+                ;;
+            4) list_backups ;;
+            5) check_latest ;;
+            6) schedule_menu ;;
+            7) telegram_menu ;;
+            8)
                 if [ -n "$MODE" ]; then
                     detect_print
                 else
                     echo "Headscale не настроен."
                 fi
                 ;;
-            8) uninstall_all ;;
+            9) uninstall_all ;;
             0) exit 0 ;;
-            *) echo "Введите 1–8 или 0." ;;
+            *) echo "Введите 1–9 или 0." ;;
         esac
     done
 }
@@ -1239,6 +1541,10 @@ case "${1:-}" in
     backup)
         enable_logging
         backup
+        ;;
+    restore)
+        shift
+        restore_cmd "$@"
         ;;
     list)
         enable_logging

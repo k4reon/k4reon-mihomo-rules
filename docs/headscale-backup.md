@@ -12,6 +12,8 @@
 - `setup` — мастер: пути, keep, Telegram, расписание, тестовый бэкап;
 - `backup` — остановить Headscale, сохранить `/etc/headscale` и
   `/var/lib/headscale`, запустить обратно;
+- `restore` — полное восстановление конфига и БД из архива, с проверкой
+  и откатом при ошибке;
 - `list`, `check` — список и проверка архива;
 - `schedule` — systemd timer по МСК;
 - `telegram-test`, `telegram-send` — проверка и ручная отправка.
@@ -65,12 +67,13 @@ curl -4 -fL -o /tmp/headscale-backup.sh \
 ----------------------------------------
   1) Установить / настроить
   2) Сделать бэкап
-  3) Показать архивы
-  4) Проверить последний архив
-  5) Расписание
-  6) Telegram
-  7) Показать настройки
-  8) Удалить установку
+  3) Восстановить из архива
+  4) Показать архивы
+  5) Проверить последний архив
+  6) Расписание
+  7) Telegram
+  8) Показать настройки
+  9) Удалить установку
   0) Выход
 ```
 
@@ -92,6 +95,10 @@ headscale-backup              # меню
 headscale-backup detect
 headscale-backup setup
 headscale-backup backup
+headscale-backup restore                 # выбрать архив из списка
+headscale-backup restore latest          # последний архив
+headscale-backup restore /root/backups/headscale/headscale-backup-....tar.gz
+headscale-backup restore --dry-run       # только проверить, ничего не менять
 headscale-backup list
 headscale-backup check
 headscale-backup schedule show
@@ -100,6 +107,31 @@ headscale-backup telegram-test
 headscale-backup telegram-send
 headscale-backup uninstall
 ```
+
+## Restore
+
+Восстановление полное: и конфиг, и SQLite-база из архива.
+
+```text
+1. проверить tar и sqlite integrity;
+2. показать архив и запросить подтверждение словом RESTORE;
+3. остановить Headscale;
+4. переместить текущие /etc/headscale и /var/lib/headscale в
+   /root/backups/headscale/pre-restore-YYYY-MM-DD_HH-MM-SS/;
+5. распаковать архив;
+6. выставить права;
+7. запустить Headscale и проверить nodes list + integrity.
+```
+
+Если проверка не прошла — скрипт останавливает Headscale, возвращает
+`pre-restore` обратно и запускает сервис. Архивы не удаляются.
+
+`--dry-run` проверяет архив и показывает, куда он будет восстановлен,
+но Headscale не останавливает и файлы не меняет.
+
+Для боевого сервера безопасный тест: сделать свежий бэкап и сразу
+восстановить именно его — данные не откатываются, но полный путь
+restore проверяется на реальном сервере.
 
 ## Расписание
 
@@ -147,5 +179,4 @@ bind-монтирования `/etc/headscale` и `/var/lib/headscale`. Если
 ## Ограничения
 
 - SQLite only, PostgreSQL не поддерживается.
-- Restore пока не входит — это отдельный шаг.
 - Docker-ветка требует bind-монтирования config/data.
