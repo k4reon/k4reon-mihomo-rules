@@ -89,7 +89,7 @@ rules/       локальные добавления по категориям +
 scripts/     merge.py — слияние и фильтрация; memory-limit.sh — память SSClash-Go;
              install-ssclash.sh, install-theme.sh, install-mesh.sh, install-guest-wifi.sh
 docs/        ssclash-notion.md — гайд, ssclash-install.md — скрипт установки,
-             mesh.md, guest-wifi.md, theme.md
+             mesh.md, guest-wifi.md, theme.md, headscale-backup.sh — бэкап Headscale
 sources.json откуда брать публичные списки
 build.ps1 / build.sh
 ```
