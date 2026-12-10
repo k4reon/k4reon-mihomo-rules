@@ -5,6 +5,7 @@
 set -euo pipefail
 set -E
 umask 077
+exec 3>&1 4>&2
 
 SCRIPT_VERSION="1.0"
 STATE_FILE="/etc/headscale-install.conf"
@@ -35,6 +36,11 @@ ASSUME_YES=0
 CERT_EMAIL=""
 LOGGING_ENABLED=0
 
+TUI_ACTIVE=0
+if [ -t 0 ] && [ -t 1 ] && [ "${TERM:-}" != "dumb" ] && [ "${NO_TUI:-0}" != "1" ]; then
+    TUI_ACTIVE=1
+fi
+
 if [ -r "$STATE_FILE" ]; then
     # shellcheck disable=SC1090
     . "$STATE_FILE"
@@ -56,6 +62,12 @@ enable_logging() {
     chmod 600 "$LOG"
     exec > >(tee -a "$LOG") 2>&1
     LOGGING_ENABLED=1
+}
+
+disable_logging() {
+    [ "$LOGGING_ENABLED" -eq 1 ] || return 0
+    exec 1>&3 2>&4
+    LOGGING_ENABLED=0
 }
 
 is_root() {
@@ -994,7 +1006,474 @@ cmd_uninstall() {
     log "контейнеры удалены"
 }
 
+# ---------- TUI ----------
+# UI helpers adapted from remnawave-backup-restore (MIT)
+# Copyright (c) 2025 distillium
+# https://github.com/distillium/remnawave-backup-restore
+
+if [ -t 1 ] && [ "${TERM:-}" != "dumb" ] && [ -z "${NO_COLOR:-}" ]; then
+    C_RESET=$'\e[0m'
+    C_BOLD=$'\e[1m'
+    C_DIM=$'\e[90m'
+    C_GREEN=$'\e[32m'
+    C_YELLOW=$'\e[33m'
+    C_RED=$'\e[31m'
+    C_CYAN=$'\e[36m'
+    C_SEL=$'\e[48;5;22m\e[97m'
+else
+    C_RESET=""
+    C_BOLD=""
+    C_DIM=""
+    C_GREEN=""
+    C_YELLOW=""
+    C_RED=""
+    C_CYAN=""
+    C_SEL=""
+fi
+
+tui_interactive() {
+    [ "${TUI_ACTIVE:-0}" -eq 1 ]
+}
+
+tui_clear() {
+    printf '\033[H\033[2J'
+}
+
+tui_cleanup() {
+    printf '\033[?25h'
+}
+
+tui_strip() {
+    sed $'s/\x1b\\[[0-9;]*m//g' <<< "$1"
+}
+
+tui_status_card() {
+    local LC_ALL=C.UTF-8
+    local title="$1"
+    shift
+    local title_plain lw=0 vw=0 i j label plain inner cols hr="" pad
+
+    title_plain=$(tui_strip "$title")
+    for ((i = 1; i <= $#; i += 2)); do
+        j=$((i + 1))
+        label="${!i}"
+        plain=$(tui_strip "${!j}")
+        (( ${#label} > lw )) && lw=${#label}
+        (( ${#plain} > vw )) && vw=${#plain}
+    done
+
+    inner=$((lw + 3 + vw))
+    (( ${#title_plain} > inner )) && inner=${#title_plain}
+    cols=$(tput cols 2>/dev/null || echo 80)
+
+    if (( inner + 6 > cols )); then
+        printf '  %s\n' "$title"
+        for ((i = 1; i <= $#; i += 2)); do
+            j=$((i + 1))
+            printf '  %s%s\n' "${!i}" "${!j}"
+        done
+        return 0
+    fi
+
+    for ((i = 0; i < inner + 4; i++)); do
+        hr+="─"
+    done
+
+    printf '%s╭%s╮%s\n' "$C_GREEN" "$hr" "$C_RESET"
+    printf '%s│%s  %s%s%*s%s│%s\n' \
+        "$C_GREEN" "$C_RESET" "$title" "$C_RESET" \
+        "$((inner - ${#title_plain} + 2))" "" "$C_GREEN" "$C_RESET"
+    printf '%s├%s┤%s\n' "$C_GREEN" "$hr" "$C_RESET"
+
+    for ((i = 1; i <= $#; i += 2)); do
+        j=$((i + 1))
+        label="${!i}"
+        plain=$(tui_strip "${!j}")
+        pad=$((inner - lw - 3 - ${#plain} + 2))
+        printf '%s│%s  %s%s%s%*s%s%s%*s%s│%s\n' \
+            "$C_GREEN" "$C_RESET" "$C_DIM" "$label" "$C_RESET" \
+            "$((lw - ${#label} + 3))" "" "${!j}" "$C_RESET" \
+            "$pad" "" "$C_GREEN" "$C_RESET"
+    done
+
+    printf '%s╰%s╯%s\n' "$C_GREEN" "$hr" "$C_RESET"
+}
+
+_TUI_KEYS=()
+_TUI_LABELS=()
+_TUI_STYLES=()
+_TUI_FOOTER=()
+_TUI_TYPED=""
+_TUI_WARN=""
+_TUI_KW=1
+_TUI_DRAWN=0
+_TUI_WINDOWED=0
+
+tui_menu_reset() {
+    _TUI_KEYS=()
+    _TUI_LABELS=()
+    _TUI_STYLES=()
+    _TUI_FOOTER=()
+}
+
+tui_menu_add() {
+    _TUI_KEYS+=("$1")
+    _TUI_LABELS+=("$2")
+    _TUI_STYLES+=("${3:-}")
+}
+
+tui_menu_gap() {
+    _TUI_KEYS+=("")
+    _TUI_LABELS+=("")
+    _TUI_STYLES+=("gap")
+}
+
+tui_menu_footer() {
+    _TUI_FOOTER+=("$1")
+}
+
+_tui_style() {
+    case "$1" in
+        primary) printf '%s' "${C_GREEN}${C_BOLD}" ;;
+        warn)    printf '%s' "$C_YELLOW" ;;
+        danger)  printf '%s' "$C_RED" ;;
+        *)       printf '' ;;
+    esac
+}
+
+_tui_draw() {
+    local sel="$1" first="$2" last="$3" final="${4:-0}"
+    local total="${#_TUI_KEYS[@]}" i st lines=0 f num hint hint_color cols fplain fwrapped
+    cols=$(tput cols 2>/dev/null || echo 80)
+
+    if (( first > 0 )); then
+        printf '\r\e[2K   %s↑ выше%s\n' "$C_DIM" "$C_RESET"
+        lines=$((lines + 1))
+    elif (( last < total - 1 || _TUI_WINDOWED )); then
+        printf '\r\e[2K\n'
+        lines=$((lines + 1))
+    fi
+
+    for ((i = first; i <= last; i++)); do
+        if [[ "${_TUI_STYLES[$i]}" == "gap" ]]; then
+            printf '\r\e[2K\n'
+            lines=$((lines + 1))
+            continue
+        fi
+        st=$(_tui_style "${_TUI_STYLES[$i]}")
+        num=$(printf '%*s' "$_TUI_KW" "${_TUI_KEYS[$i]}")
+        if (( i == sel )); then
+            printf '\r\e[2K %s▸%s %s%s %s. %s %s\n' \
+                "${C_GREEN}${C_BOLD}" "$C_RESET" "$C_SEL" "$C_BOLD" \
+                "$num" "${_TUI_LABELS[$i]}" "$C_RESET"
+        else
+            printf '\r\e[2K   %s %s. %s %s\n' \
+                "$st" "$num" "${_TUI_LABELS[$i]}" "$C_RESET"
+        fi
+        lines=$((lines + 1))
+    done
+
+    if (( last < total - 1 )); then
+        printf '\r\e[2K   %s↓ ниже%s\n' "$C_DIM" "$C_RESET"
+        lines=$((lines + 1))
+    elif (( _TUI_WINDOWED )); then
+        printf '\r\e[2K\n'
+        lines=$((lines + 1))
+    fi
+
+    if (( ! final )); then
+        hint_color="$C_DIM"
+        if [[ -n "$_TUI_WARN" ]]; then
+            hint="Нет пункта: $_TUI_WARN"
+            hint_color="$C_YELLOW"
+        elif [[ -n "$_TUI_TYPED" ]]; then
+            hint="Введено: $_TUI_TYPED · Enter — выбрать"
+            hint_color="$C_GREEN"
+        else
+            hint="↑/↓ или номер пункта · Enter — выбрать"
+        fi
+        printf '\r\e[2K\n\r\e[2K   %s%s%s\n' "$hint_color" "$hint" "$C_RESET"
+        lines=$((lines + 2))
+        for f in "${_TUI_FOOTER[@]}"; do
+            printf '\r\e[2K   %s%s%s\n' "$C_DIM" "$f" "$C_RESET"
+            fplain=$(tui_strip "$f")
+            fwrapped=$(( (${#fplain} + 4 + cols - 1) / cols ))
+            (( fwrapped < 1 )) && fwrapped=1
+            lines=$((lines + fwrapped))
+        done
+    fi
+
+    _TUI_DRAWN=$lines
+}
+
+_tui_next() {
+    local i="$1" dir="$2" n="${#_TUI_KEYS[@]}" step
+    for ((step = 0; step < n; step++)); do
+        i=$(( (i + dir + n) % n ))
+        [[ "${_TUI_STYLES[$i]}" != "gap" ]] && { echo "$i"; return; }
+    done
+    echo "$1"
+}
+
+_tui_index_of() {
+    local i
+    for ((i = 0; i < ${#_TUI_KEYS[@]}; i++)); do
+        if [[ "${_TUI_STYLES[$i]}" != "gap" && "${_TUI_KEYS[$i],,}" == "${1,,}" ]]; then
+            echo "$i"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_tui_has_prefix() {
+    local k
+    for k in "${_TUI_KEYS[@]}"; do
+        if [[ -n "$k" && "${k,,}" != "${1,,}" && "${k,,}" == "${1,,}"* ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+tui_menu_choose() {
+    local __var="$1" init="${2:-}" n="${#_TUI_KEYS[@]}" sel=0 i key rest
+    _TUI_TYPED=""
+    _TUI_WARN=""
+    _TUI_KW=1
+
+    for i in "${_TUI_KEYS[@]}"; do
+        (( ${#i} > _TUI_KW )) && _TUI_KW=${#i}
+    done
+
+    if ! tui_interactive; then
+        for ((i = 0; i < n; i++)); do
+            [[ "${_TUI_STYLES[$i]}" == "gap" ]] && { echo ""; continue; }
+            echo " $(_tui_style "${_TUI_STYLES[$i]}")$(printf '%*s' "$_TUI_KW" "${_TUI_KEYS[$i]}"). ${_TUI_LABELS[$i]}${C_RESET}"
+        done
+        echo ""
+        read -r -p "> " key || key=""
+        printf -v "$__var" '%s' "$key"
+        return 0
+    fi
+
+    if [[ -n "$init" ]] && i=$(_tui_index_of "$init"); then
+        sel=$i
+    elif [[ "${_TUI_STYLES[0]:-}" == "gap" ]]; then
+        sel=$(_tui_next 0 1)
+    fi
+
+    local rows max first last
+    rows=$(tput lines 2>/dev/null || echo 24)
+    max=$((rows - 15))
+    (( max < 5 )) && max=5
+    first=0
+    last=$((n - 1))
+    _TUI_WINDOWED=0
+    (( n > max )) && _TUI_WINDOWED=1
+
+    printf '\e[?25l'
+    trap 'tui_cleanup; exit 130' INT TERM
+    local drawn=0
+
+    while :; do
+        if (( n > max )); then
+            (( sel < first )) && first=$sel
+            (( sel > first + max - 1 )) && first=$((sel - max + 1))
+            last=$((first + max - 1))
+            (( last > n - 1 )) && last=$((n - 1))
+        fi
+        (( drawn > 0 )) && printf '\e[%dA' "$drawn"
+        _tui_draw "$sel" "$first" "$last"
+        drawn=$_TUI_DRAWN
+
+        IFS= read -rsn1 key || key=""
+        case "$key" in
+            $'\e')
+                rest=""
+                IFS= read -rsn2 -t 0.05 rest || true
+                case "$rest" in
+                    '[A'|'OA')
+                        if (( sel < 0 )); then sel=$(_tui_next "$n" -1); else sel=$(_tui_next "$sel" -1); fi
+                        ;;
+                    '[B'|'OB')
+                        if (( sel < 0 )); then sel=$(_tui_next -1 1); else sel=$(_tui_next "$sel" 1); fi
+                        ;;
+                    '[H'|'OH') sel=$(_tui_next -1 1) ;;
+                    '[F'|'OF') sel=$(_tui_next "$n" -1) ;;
+                    '')
+                        if i=$(_tui_index_of "0"); then sel=$i; break; fi
+                        ;;
+                    *) IFS= read -rsn5 -t 0.02 rest || true ;;
+                esac
+                _TUI_TYPED=""
+                _TUI_WARN=""
+                ;;
+            k)
+                if (( sel < 0 )); then sel=$(_tui_next "$n" -1); else sel=$(_tui_next "$sel" -1); fi
+                _TUI_TYPED=""
+                _TUI_WARN=""
+                ;;
+            j)
+                if (( sel < 0 )); then sel=$(_tui_next -1 1); else sel=$(_tui_next "$sel" 1); fi
+                _TUI_TYPED=""
+                _TUI_WARN=""
+                ;;
+            q|Q)
+                if i=$(_tui_index_of "0"); then sel=$i; break; fi
+                ;;
+            '')
+                (( sel >= 0 )) && break
+                ;;
+            $'\x7f'|$'\b')
+                _TUI_TYPED="${_TUI_TYPED%?}"
+                _TUI_WARN=""
+                if [[ -n "$_TUI_TYPED" ]] && i=$(_tui_index_of "$_TUI_TYPED"); then
+                    sel=$i
+                fi
+                ;;
+            *)
+                _TUI_WARN=""
+                local cand="${_TUI_TYPED}${key}"
+                if i=$(_tui_index_of "$cand"); then
+                    _TUI_TYPED="$cand"
+                    sel=$i
+                elif _tui_has_prefix "$cand"; then
+                    _TUI_TYPED="$cand"
+                else
+                    _TUI_WARN="$cand"
+                    _TUI_TYPED=""
+                    sel=-1
+                fi
+                ;;
+        esac
+    done
+
+    printf '\e[%dA' "$drawn"
+    _tui_draw "$sel" "$first" "$last" 1
+    printf '\e[J'
+    printf '\e[?25h'
+    trap - INT TERM
+    printf -v "$__var" '%s' "${_TUI_KEYS[$sel]}"
+    return 0
+}
+
+tui_pause() {
+    printf '\n  %sEnter — продолжить...%s' "$C_DIM" "$C_RESET"
+    read -r _ || true
+}
+
+tui_draw_status() {
+    local title mode_val url_val cont_val nginx_val cert_val hp_val backup_val end
+
+    title="${C_GREEN}${C_BOLD}HEADSCALE INSTALLER${C_RESET}  ${C_DIM}· v${SCRIPT_VERSION}${C_RESET}"
+
+    if [ -z "$INSTALL_MODE" ]; then
+        tui_status_card "$title" \
+            "Статус" "${C_YELLOW}не установлен${C_RESET}"
+        return 0
+    fi
+
+    mode_val="${C_BOLD}${INSTALL_MODE}${C_RESET} ${C_DIM}· ${INSTALL_VERSION:-—}${C_RESET}"
+    url_val="${INSTALL_URL:-—}"
+
+    if [ "$(docker inspect -f '{{.State.Running}}' headscale 2>/dev/null || echo false)" = "true" ]; then
+        cont_val="${C_GREEN}running${C_RESET}"
+    else
+        cont_val="${C_RED}stopped${C_RESET}"
+    fi
+
+    nginx_val=$(systemctl is-active nginx 2>/dev/null || echo unknown)
+    if [ "$nginx_val" = "active" ]; then
+        nginx_val="${C_GREEN}${nginx_val}${C_RESET}"
+    else
+        nginx_val="${C_RED}${nginx_val}${C_RESET}"
+    fi
+
+    if [ -n "$INSTALL_DOMAIN" ] && [ -f "/etc/letsencrypt/live/$INSTALL_DOMAIN/fullchain.pem" ]; then
+        end=$(openssl x509 -in "/etc/letsencrypt/live/$INSTALL_DOMAIN/fullchain.pem" -noout -enddate 2>/dev/null | cut -d= -f2-)
+        cert_val="до $(date -d "$end" '+%d.%m.%Y' 2>/dev/null || echo "$end")"
+    else
+        cert_val="${C_DIM}—${C_RESET}"
+    fi
+
+    if [ "$(docker inspect -f '{{.State.Running}}' headplane 2>/dev/null || echo false)" = "true" ]; then
+        hp_val="${C_GREEN}running${C_RESET}"
+    else
+        hp_val="${C_DIM}не установлен${C_RESET}"
+    fi
+
+    if [ -x "$BACKUP_TOOL" ]; then
+        if systemctl is-active --quiet headscale-backup.timer 2>/dev/null; then
+            backup_val="${C_GREEN}установлен${C_RESET} ${C_DIM}· таймер${C_RESET}"
+        else
+            backup_val="${C_BOLD}установлен${C_RESET}"
+        fi
+    else
+        backup_val="${C_DIM}не установлен${C_RESET}"
+    fi
+
+    tui_status_card "$title" \
+        "Режим" "$mode_val" \
+        "Адрес" "$url_val" \
+        "Контейнер" "$cont_val" \
+        "nginx" "$nginx_val" \
+        "Сертификат" "$cert_val" \
+        "Headplane" "$hp_val" \
+        "Backup" "$backup_val"
+}
+
 main_menu() {
+    is_root || die "run as root"
+
+    if ! tui_interactive; then
+        main_menu_plain
+        return 0
+    fi
+
+    local choice install_style
+    while :; do
+        tui_clear
+        tui_draw_status
+
+        install_style=""
+        [ -z "$INSTALL_MODE" ] && install_style="primary"
+
+        tui_menu_reset
+        tui_menu_add 1 "Установить Headscale (новая база)" "$install_style"
+        tui_menu_add 2 "Восстановить из архива"
+        tui_menu_add 3 "Обновить Headscale"
+        tui_menu_add 4 "Установить Headplane"
+        tui_menu_add 5 "Установить backup-скрипт"
+        tui_menu_gap
+        tui_menu_add 6 "Статус"
+        tui_menu_add 7 "Удалить контейнеры" danger
+        tui_menu_add 0 "Выход"
+        tui_menu_footer "Быстрый запуск: headscale-install"
+        tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
+        tui_menu_choose choice 1
+
+        enable_logging
+        case "$choice" in
+            1) cmd_install ;;
+            2) cmd_restore ;;
+            3) cmd_upgrade ;;
+            4) cmd_headplane ;;
+            5) cmd_backup_tool ;;
+            6) cmd_status ;;
+            7) cmd_uninstall ;;
+            0)
+                disable_logging
+                tui_cleanup
+                exit 0
+                ;;
+        esac
+        disable_logging
+        tui_pause
+    done
+}
+
+main_menu_plain() {
     is_root || die "run as root"
     enable_logging
 

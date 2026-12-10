@@ -2,8 +2,8 @@
 
 ## remnawave-backup-restore
 
-The TUI helpers in `scripts/headscale-backup.sh` (menu, input, status card)
-are adapted from:
+The TUI helpers in `scripts/headscale-backup.sh` and
+`scripts/headscale-install.sh` (menu, input, status card) are adapted from:
 
 - https://github.com/distillium/remnawave-backup-restore
 - Copyright (c) 2025 distillium
