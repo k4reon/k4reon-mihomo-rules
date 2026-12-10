@@ -47,6 +47,10 @@ wget -4 -qO /tmp/headscale-install.sh \
 
 Откроется меню. Дальше — `1) Установить Headscale (новая база)`.
 
+После первого запуска скрипт ставит себя в
+`/usr/local/sbin/headscale-install` и создаёт короткий алиас
+`hs-install`.
+
 ## Меню
 
 ```text
@@ -72,7 +76,7 @@ wget -4 -qO /tmp/headscale-install.sh \
     0. Выход
 
    ↑/↓ или номер пункта · Enter — выбрать
-   Быстрый запуск: headscale-install
+   Быстрый запуск: hs-install доступен из любой точки системы
    Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md
 ```
 

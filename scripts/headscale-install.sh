@@ -24,6 +24,8 @@ BACKUP_TOOL="/usr/local/sbin/headscale-backup"
 SHORT_BACKUP="/usr/local/sbin/hs-backup"
 BACKUP_CONFIG="/etc/headscale-backup.conf"
 BACKUP_DIR="/root/backups/headscale"
+INSTALLER_PATH="/usr/local/sbin/headscale-install"
+INSTALLER_SHORT="/usr/local/sbin/hs-install"
 
 INSTALL_MODE=""
 INSTALL_DOMAIN=""
@@ -72,6 +74,24 @@ disable_logging() {
 
 is_root() {
     [ "$(id -u)" -eq 0 ]
+}
+
+install_self() {
+    [ "${NO_SELF_INSTALL:-0}" = "1" ] && return 0
+    [ "$(id -u)" -eq 0 ] || return 0
+
+    local src
+    src=$(readlink -f "$0" 2>/dev/null || echo "$0")
+    [ -f "$src" ] || return 0
+
+    if [ -x "$INSTALLER_PATH" ] && [ "$INSTALLER_PATH" -ef "$src" ]; then
+        ln -sf "$INSTALLER_PATH" "$INSTALLER_SHORT" 2>/dev/null || true
+        return 0
+    fi
+
+    mkdir -p "$(dirname "$INSTALLER_PATH")"
+    install -m 700 "$src" "$INSTALLER_PATH" 2>/dev/null || return 0
+    ln -sf "$INSTALLER_PATH" "$INSTALLER_SHORT" 2>/dev/null || true
 }
 
 ask() {
@@ -1449,7 +1469,7 @@ main_menu() {
         tui_menu_add 6 "Статус"
         tui_menu_add 7 "Удалить контейнеры" danger
         tui_menu_add 0 "Выход"
-        tui_menu_footer "Быстрый запуск: headscale-install"
+        tui_menu_footer "Быстрый запуск: hs-install доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
         tui_menu_choose choice 1
 
@@ -1515,21 +1535,26 @@ main_menu_plain() {
 
 case "${1:-}" in
     install)
+        install_self
         shift
         cmd_install "$@"
         ;;
     restore)
+        install_self
         shift
         cmd_restore "$@"
         ;;
     upgrade)
+        install_self
         shift
         cmd_upgrade "$@"
         ;;
     headplane)
+        install_self
         cmd_headplane
         ;;
     backup-tool)
+        install_self
         cmd_backup_tool
         ;;
     status)
@@ -1540,10 +1565,12 @@ case "${1:-}" in
         cmd_uninstall "$@"
         ;;
     menu)
+        install_self
         main_menu
         ;;
     "")
         if [ -t 0 ]; then
+            install_self
             main_menu
         else
             usage
