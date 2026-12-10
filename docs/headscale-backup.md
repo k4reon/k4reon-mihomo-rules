@@ -95,6 +95,9 @@ curl -4 -fL -o /tmp/headscale-backup.sh \
 NO_TUI=1 headscale-backup
 ```
 
+Подменю «Расписание» и «Telegram» используют тот же TUI:
+стрелки, номера, подсветка и статус-карточка.
+
 ## Что спрашивает setup
 
 ```text

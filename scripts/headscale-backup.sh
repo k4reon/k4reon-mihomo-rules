@@ -1443,6 +1443,40 @@ tui_pause() {
     read -r _ || true
 }
 
+tui_message() {
+    printf '  %s%s%s\n' "$C_YELLOW" "$*" "$C_RESET"
+}
+
+tui_input() {
+    local __var="$1" label="$2" default="${3:-}" value
+    printf '  %s%s%s' "$C_BOLD" "$label" "$C_RESET"
+    if [ -n "$default" ]; then
+        printf ' %s[%s]%s' "$C_DIM" "$default" "$C_RESET"
+    fi
+    printf '\n  %s›%s ' "$C_GREEN" "$C_RESET"
+    IFS= read -r value || value=""
+    printf -v "$__var" '%s' "${value:-$default}"
+}
+
+tui_secret() {
+    local __var="$1" label="$2" value
+    printf '  %s%s%s\n  %s›%s ' "$C_BOLD" "$label" "$C_RESET" "$C_GREEN" "$C_RESET"
+    IFS= read -rs value || value=""
+    printf '\n'
+    printf -v "$__var" '%s' "$value"
+}
+
+tui_confirm() {
+    local prompt="$1" default="$2" answer
+    printf '  %s?%s %s [%sY%s/%sN%s]: ' \
+        "$C_GREEN" "$C_RESET" "$prompt" "$C_GREEN" "$C_RESET" "$C_RED" "$C_RESET"
+    read -r answer
+    case "${answer:-$default}" in
+        y|Y|yes|да|Да) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 tui_draw_status() {
     local version nodes online url archives latest sched tg disk
     local mode_val nodes_val archives_val sched_val tg_val title
@@ -1605,7 +1639,7 @@ telegram_disable() {
     echo "Telegram отключён."
 }
 
-schedule_menu() {
+schedule_menu_plain() {
     local time day
     if [ ! -x "$INSTALL_PATH" ]; then
         echo "Сначала установи скрипт: пункт 1."
@@ -1652,7 +1686,7 @@ schedule_menu() {
     done
 }
 
-telegram_menu() {
+telegram_menu_plain() {
     while :; do
         print_header
         echo " Telegram"
@@ -1682,6 +1716,257 @@ telegram_menu() {
             4) telegram_disable ;;
             0) return 0 ;;
             *) echo "Введите 1–4 или 0." ;;
+        esac
+    done
+}
+
+tui_draw_schedule_status() {
+    local title cal persistent active
+    title="${C_GREEN}${C_BOLD}РАСПИСАНИЕ${C_RESET}"
+
+    if [ -f "$TIMER_FILE" ]; then
+        cal=$(grep '^OnCalendar=' "$TIMER_FILE" | cut -d= -f2-)
+        persistent=$(grep '^Persistent=' "$TIMER_FILE" | cut -d= -f2-)
+    else
+        cal="нет"
+        persistent="—"
+    fi
+
+    active=$(systemctl is-active headscale-backup.timer 2>/dev/null || echo inactive)
+    if [ "$active" = "active" ]; then
+        active="${C_GREEN}active${C_RESET}"
+    else
+        active="${C_RED}${active}${C_RESET}"
+    fi
+
+    tui_status_card "$title" \
+        "OnCalendar" "$cal" \
+        "Persistent" "${persistent:-—}" \
+        "Таймер" "$active"
+}
+
+schedule_menu() {
+    if ! tui_interactive; then
+        schedule_menu_plain
+        return 0
+    fi
+
+    if [ ! -x "$INSTALL_PATH" ]; then
+        echo "Сначала установи скрипт: пункт 1."
+        tui_pause
+        return 0
+    fi
+
+    disable_logging
+    local choice time day
+
+    while :; do
+        tui_clear
+        tui_draw_schedule_status
+        tui_menu_reset
+        tui_menu_add 1 "Ежедневно"
+        tui_menu_add 2 "Еженедельно"
+        tui_menu_add 3 "Ежемесячно"
+        tui_menu_add 4 "Показать"
+        tui_menu_gap
+        tui_menu_add 5 "Удалить" danger
+        tui_menu_add 0 "Назад"
+        tui_menu_footer "Время указывается по МСК"
+        tui_menu_choose choice 1
+
+        case "$choice" in
+            1)
+                while :; do
+                    time=$(tui_input "Время (МСК)" "03:00")
+                    validate_time "$time" && break
+                    tui_message "Неверное время, нужно HH:MM"
+                done
+                enable_logging
+                write_timer daily "$time"
+                disable_logging
+                tui_pause
+                ;;
+            2)
+                while :; do
+                    time=$(tui_input "Время (МСК)" "03:00")
+                    validate_time "$time" && break
+                    tui_message "Неверное время, нужно HH:MM"
+                done
+                while :; do
+                    day=$(tui_input "День недели (0/7=Вс, 1=Пн ... 6=Сб)" "0")
+                    [[ "$day" =~ ^[0-7]$ ]] && break
+                    tui_message "Неверный день"
+                done
+                enable_logging
+                write_timer weekly "$time" "$day"
+                disable_logging
+                tui_pause
+                ;;
+            3)
+                while :; do
+                    time=$(tui_input "Время (МСК)" "03:00")
+                    validate_time "$time" && break
+                    tui_message "Неверное время, нужно HH:MM"
+                done
+                while :; do
+                    day=$(tui_input "День месяца (1-31, лучше 1-28)" "1")
+                    [[ "$day" =~ ^([1-9]|[12][0-9]|3[01])$ ]] && break
+                    tui_message "Неверный день"
+                done
+                enable_logging
+                write_timer monthly "$time" 0 "$day"
+                disable_logging
+                tui_pause
+                ;;
+            4)
+                show_timer
+                tui_pause
+                ;;
+            5)
+                if tui_confirm "Удалить расписание?" "N"; then
+                    enable_logging
+                    remove_timer
+                    disable_logging
+                fi
+                tui_pause
+                ;;
+            0)
+                return 0
+                ;;
+        esac
+    done
+}
+
+tui_draw_telegram_status() {
+    local title status token chat
+    title="${C_GREEN}${C_BOLD}TELEGRAM${C_RESET}"
+
+    if [ "${TELEGRAM_ENABLED:-0}" = "1" ]; then
+        status="${C_GREEN}включён${C_RESET}"
+    else
+        status="${C_DIM}выключен${C_RESET}"
+    fi
+
+    if [ -n "${TELEGRAM_BOT_TOKEN:-}" ]; then
+        token="${C_GREEN}настроен${C_RESET}"
+    else
+        token="${C_DIM}нет${C_RESET}"
+    fi
+
+    chat="${TELEGRAM_CHAT_ID:-—}"
+    [ -n "$chat" ] || chat="—"
+
+    tui_status_card "$title" \
+        "Статус" "$status" \
+        "chat_id" "$chat" \
+        "Токен" "$token"
+}
+
+telegram_configure_tui() {
+    local token chat old_enabled old_token old_chat
+
+    old_enabled="${TELEGRAM_ENABLED:-0}"
+    old_token="${TELEGRAM_BOT_TOKEN:-}"
+    old_chat="${TELEGRAM_CHAT_ID:-}"
+
+    if [ -n "$old_token" ]; then
+        tui_secret token "Токен бота (Enter — оставить текущий)"
+    else
+        tui_secret token "Токен бота"
+    fi
+    [ -n "$token" ] || token="$old_token"
+
+    tui_input chat "chat_id" "$old_chat"
+    [ -n "$chat" ] || chat="$old_chat"
+
+    if [ -z "$token" ] || [ -z "$chat" ]; then
+        tui_message "Токен или chat_id пустой"
+        return 1
+    fi
+
+    TELEGRAM_ENABLED=1
+    TELEGRAM_BOT_TOKEN="$token"
+    TELEGRAM_CHAT_ID="$chat"
+
+    enable_logging
+    if telegram_message "Headscale backup: setup test"; then
+        write_telegram_config
+        disable_logging
+        echo "Telegram настроен."
+        return 0
+    fi
+    disable_logging
+
+    TELEGRAM_ENABLED="$old_enabled"
+    TELEGRAM_BOT_TOKEN="$old_token"
+    TELEGRAM_CHAT_ID="$old_chat"
+    echo "Не прошло. Проверь токен и chat_id."
+    return 1
+}
+
+telegram_menu() {
+    if ! tui_interactive; then
+        telegram_menu_plain
+        return 0
+    fi
+
+    disable_logging
+    local choice
+
+    while :; do
+        tui_clear
+        tui_draw_telegram_status
+        tui_menu_reset
+        tui_menu_add 1 "Настроить / изменить"
+        tui_menu_add 2 "Отправить тест"
+        tui_menu_add 3 "Отправить последний архив"
+        tui_menu_gap
+        tui_menu_add 4 "Отключить" danger
+        tui_menu_add 0 "Назад"
+        tui_menu_footer "Токен хранится в /etc/headscale-backup.telegram"
+        tui_menu_choose choice 1
+
+        case "$choice" in
+            1)
+                telegram_configure_tui || true
+                tui_pause
+                ;;
+            2)
+                if ! telegram_ready; then
+                    tui_message "Telegram не настроен"
+                else
+                    enable_logging
+                    if telegram_message "Headscale backup: test $(date '+%F %T')"; then
+                        disable_logging
+                        echo "OK"
+                    else
+                        disable_logging
+                        echo "Ошибка отправки."
+                    fi
+                fi
+                tui_pause
+                ;;
+            3)
+                enable_logging
+                telegram_send_latest || true
+                disable_logging
+                tui_pause
+                ;;
+            4)
+                if tui_confirm "Отключить Telegram?" "N"; then
+                    enable_logging
+                    TELEGRAM_ENABLED=0
+                    TELEGRAM_BOT_TOKEN=""
+                    TELEGRAM_CHAT_ID=""
+                    write_telegram_config
+                    disable_logging
+                    echo "Telegram отключён."
+                fi
+                tui_pause
+                ;;
+            0)
+                return 0
+                ;;
         esac
     done
 }
@@ -1812,8 +2097,16 @@ main_menu() {
                 ;;
             4) list_backups ;;
             5) check_latest ;;
-            6) schedule_menu ;;
-            7) telegram_menu ;;
+            6)
+                disable_logging
+                schedule_menu
+                continue
+                ;;
+            7)
+                disable_logging
+                telegram_menu
+                continue
+                ;;
             8)
                 if [ -n "$MODE" ]; then
                     detect_print
