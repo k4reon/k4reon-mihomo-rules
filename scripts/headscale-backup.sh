@@ -1068,7 +1068,7 @@ confirm() {
 
 live_nodes_count() {
     local count
-    count=$(hs_cmd nodes list -o json 2>/dev/null | python3 -c 'import json, sys; data = json.load(sys.stdin); print(len(data) if isinstance(data, list) else len(data.get("nodes", [])))' 2>/dev/null || true)
+    count=$(hs_cmd nodes list -o json 2>/dev/null | python3 -c 'import json, sys; data = json.load(sys.stdin); nodes = data if isinstance(data, list) else (data or {}).get("nodes", []); print(len(nodes))' 2>/dev/null || true)
     if [ -n "$count" ]; then
         printf '%s' "$count"
     else
@@ -1078,7 +1078,7 @@ live_nodes_count() {
 
 live_nodes_online() {
     local count
-    count=$(hs_cmd nodes list -o json 2>/dev/null | python3 -c 'import json, sys; data = json.load(sys.stdin); nodes = data if isinstance(data, list) else data.get("nodes", []); print(sum(1 for n in nodes if n.get("online")))' 2>/dev/null || true)
+    count=$(hs_cmd nodes list -o json 2>/dev/null | python3 -c 'import json, sys; data = json.load(sys.stdin); nodes = data if isinstance(data, list) else (data or {}).get("nodes", []); print(sum(1 for n in nodes if n.get("online")))' 2>/dev/null || true)
     if [ -n "$count" ]; then
         printf '%s' "$count"
     else
