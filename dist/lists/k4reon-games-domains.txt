@@ -28,6 +28,8 @@
 +.artstationmedia.com
 +.artstorm.com
 +.assets.ppy.sh
++.atoma-discovery.com
++.atoma.cloud
 +.avatargarenanow-a.akamaihd.net
 +.awayoutgame.com
 +.ayudanintendo.com
@@ -217,6 +219,9 @@
 +.faceit-cdn.net
 +.faceit.com
 +.fanatical.com
++.fatshark.live
++.fatshark.services
++.fatsharkgames.com
 +.fce.gg
 +.fflogs.com
 +.ficgs.com

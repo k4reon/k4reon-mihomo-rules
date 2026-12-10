@@ -22,6 +22,18 @@ arcraiders.com
 embark.net
 es-cf.net
 
+# Warhammer 40,000: Darktide (Fatshark)
+# Observed 2026-12-10 on router kapu4elly (192.168.7.141):
+# bsp-im-prod/bsp-td-prod/bsp-cdn-prod.atoma.cloud,
+# bsp-sup-sd.atoma-discovery.com, login.shr-prod-identity.fatshark.services,
+# telemetry-global.fatsharkgames.com, www.fatshark.live,
+# echo-prod-ga-aws-eu-west-1.atoma.cloud
+atoma.cloud
+atoma-discovery.com
+fatshark.services
+fatsharkgames.com
+fatshark.live
+
 # Gaming tools and drivers
 overwolf.com
 nvidia.com

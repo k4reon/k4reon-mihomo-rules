@@ -286,6 +286,7 @@ rules:
   # IP-набор игр — только для UDP, чтобы не завернуть сюда их TCP-трафик
   - AND,((NETWORK,UDP),(RULE-SET,k4reon-games-ip)),Games
   - RULE-SET,k4reon-games-ports,Games
+  - DOMAIN-KEYWORD,gamelift,Games
 
   # --- Discord ---
   - RULE-SET,k4reon-discord-domains,Discord
