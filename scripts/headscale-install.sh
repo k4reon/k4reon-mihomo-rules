@@ -124,6 +124,7 @@ Usage:
   headscale-install restore [options]     restore Headscale from a backup
   headscale-install upgrade [--version V] upgrade one minor version
   headscale-install headplane             install / update Headplane
+  headscale-install headplane-info        show Headplane URL, login and password
   headscale-install backup-tool           install headscale-backup
   headscale-install status                show installed state
   headscale-install uninstall [--purge]   remove containers (data kept)
@@ -957,6 +958,58 @@ cmd_upgrade() {
     cmd_status
 }
 
+cmd_headplane_info() {
+    is_root || die "run as root"
+
+    local was_logging="$LOGGING_ENABLED" url login pass status
+    disable_logging
+
+    if [ -r /root/headplane-credentials.txt ]; then
+        url=$(sed -n 's/^URL:[[:space:]]*//p' /root/headplane-credentials.txt | head -n1)
+        login=$(sed -n 's/^Login:[[:space:]]*//p' /root/headplane-credentials.txt | head -n1)
+        pass=$(sed -n 's/^Password:[[:space:]]*//p' /root/headplane-credentials.txt | head -n1)
+        if [ -z "$pass" ]; then
+            pass=$(sed -n 's/^[[:space:]]*admin:[[:space:]]*//p' /root/headplane-credentials.txt | head -n1)
+        fi
+    fi
+
+    if [ -z "$url" ]; then
+        if [ -n "$INSTALL_URL" ]; then
+            url="${INSTALL_URL%/}/admin/"
+        else
+            url="—"
+        fi
+    fi
+    [ -n "$login" ] || login="admin"
+    [ -n "$pass" ] || pass="не найден"
+
+    if [ "$(docker inspect -f '{{.State.Running}}' headplane 2>/dev/null || echo false)" = "true" ]; then
+        status="${C_GREEN}running${C_RESET}"
+    else
+        status="${C_RED}stopped / не установлен${C_RESET}"
+    fi
+
+    if tui_interactive; then
+        tui_clear
+        tui_status_card "${C_GREEN}${C_BOLD}HEADPLANE${C_RESET}" \
+            "Статус" "$status" \
+            "URL" "$url" \
+            "Логин" "$login" \
+            "Пароль" "$pass"
+        tui_pause
+    else
+        echo "Headplane:"
+        echo "  Статус:  $status"
+        echo "  URL:     $url"
+        echo "  Логин:   $login"
+        echo "  Пароль:  $pass"
+    fi
+
+    if [ "$was_logging" -eq 1 ]; then
+        enable_logging
+    fi
+}
+
 cmd_status() {
     is_root || die "run as root"
     echo "========================================"
@@ -1464,10 +1517,11 @@ main_menu() {
         tui_menu_add 2 "Восстановить из архива"
         tui_menu_add 3 "Обновить Headscale"
         tui_menu_add 4 "Установить Headplane"
-        tui_menu_add 5 "Установить backup-скрипт"
+        tui_menu_add 5 "Показать доступ к Headplane"
+        tui_menu_add 6 "Установить backup-скрипт"
         tui_menu_gap
-        tui_menu_add 6 "Статус"
-        tui_menu_add 7 "Удалить контейнеры" danger
+        tui_menu_add 7 "Статус"
+        tui_menu_add 8 "Удалить контейнеры" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: hs-install доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
@@ -1479,9 +1533,14 @@ main_menu() {
             2) cmd_restore ;;
             3) cmd_upgrade ;;
             4) cmd_headplane ;;
-            5) cmd_backup_tool ;;
-            6) cmd_status ;;
-            7) cmd_uninstall ;;
+            5)
+                disable_logging
+                cmd_headplane_info
+                continue
+                ;;
+            6) cmd_backup_tool ;;
+            7) cmd_status ;;
+            8) cmd_uninstall ;;
             0)
                 disable_logging
                 tui_cleanup
@@ -1514,9 +1573,10 @@ main_menu_plain() {
         echo "  2) Восстановить из архива"
         echo "  3) Обновить Headscale"
         echo "  4) Установить Headplane"
-        echo "  5) Установить backup-скрипт"
-        echo "  6) Статус"
-        echo "  7) Удалить контейнеры"
+        echo "  5) Показать доступ к Headplane"
+        echo "  6) Установить backup-скрипт"
+        echo "  7) Статус"
+        echo "  8) Удалить контейнеры"
         echo "  0) Выход"
         read -r -p "Выбор: " choice
         case "$choice" in
@@ -1524,11 +1584,12 @@ main_menu_plain() {
             2) cmd_restore ;;
             3) cmd_upgrade ;;
             4) cmd_headplane ;;
-            5) cmd_backup_tool ;;
-            6) cmd_status ;;
-            7) cmd_uninstall ;;
+            5) cmd_headplane_info ;;
+            6) cmd_backup_tool ;;
+            7) cmd_status ;;
+            8) cmd_uninstall ;;
             0) exit 0 ;;
-            *) echo "Введите 1–7 или 0." ;;
+            *) echo "Введите 1–8 или 0." ;;
         esac
     done
 }
@@ -1552,6 +1613,10 @@ case "${1:-}" in
     headplane)
         install_self
         cmd_headplane
+        ;;
+    headplane-info)
+        install_self
+        cmd_headplane_info
         ;;
     backup-tool)
         install_self
