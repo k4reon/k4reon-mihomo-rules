@@ -1223,7 +1223,8 @@ _tui_style() {
 
 _tui_draw() {
     local sel="$1" first="$2" last="$3" final="${4:-0}"
-    local total="${#_TUI_KEYS[@]}" i st lines=0 f num hint hint_color
+    local total="${#_TUI_KEYS[@]}" i st lines=0 f num hint hint_color cols fplain fwrapped
+    cols=$(tput cols 2>/dev/null || echo 80)
 
     if (( first > 0 )); then
         printf '\r\e[2K   %s↑ выше%s\n' "$C_DIM" "$C_RESET"
@@ -1275,7 +1276,10 @@ _tui_draw() {
         lines=$((lines + 2))
         for f in "${_TUI_FOOTER[@]}"; do
             printf '\r\e[2K   %s%s%s\n' "$C_DIM" "$f" "$C_RESET"
-            lines=$((lines + 1))
+            fplain=$(tui_strip "$f")
+            fwrapped=$(( (${#fplain} + 4 + cols - 1) / cols ))
+            (( fwrapped < 1 )) && fwrapped=1
+            lines=$((lines + fwrapped))
         done
     fi
 
@@ -1782,7 +1786,7 @@ main_menu() {
         tui_menu_add 9 "Удалить установку" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: hs-backup доступен из любой точки системы"
-        tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules"
+        tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-backup.md"
         if [ -n "$MODE" ]; then
             tui_menu_choose choice 2
         else

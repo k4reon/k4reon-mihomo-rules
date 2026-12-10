@@ -82,7 +82,7 @@ curl -4 -fL -o /tmp/headscale-backup.sh \
 
    ↑/↓ или номер пункта · Enter — выбрать
    Быстрый запуск: hs-backup доступен из любой точки системы
-   Документация: https://github.com/k4reon/k4reon-mihomo-rules
+   Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-backup.md
 ```
 
 Управление: стрелки `↑/↓`, `j/k`, номер пункта + `Enter`,
