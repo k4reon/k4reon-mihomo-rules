@@ -13,6 +13,7 @@ TELEGRAM_CONFIG="/etc/headscale-backup.telegram"
 TIMER_SERVICE="/etc/systemd/system/headscale-backup.service"
 TIMER_FILE="/etc/systemd/system/headscale-backup.timer"
 INSTALL_PATH="/usr/local/sbin/headscale-backup"
+SHORT_PATH="/usr/local/sbin/hs-backup"
 
 MODE=""
 SERVICE="headscale"
@@ -1038,11 +1039,16 @@ PY
 }
 
 install_self() {
-    [ -x "$INSTALL_PATH" ] && [ "$INSTALL_PATH" -ef "$0" ] && return 0
+    if [ -x "$INSTALL_PATH" ] && [ "$INSTALL_PATH" -ef "$0" ]; then
+        ln -sf "$INSTALL_PATH" "$SHORT_PATH"
+        return 0
+    fi
     mkdir -p "$(dirname "$INSTALL_PATH")"
     cp "$0" "$INSTALL_PATH"
     chmod 700 "$INSTALL_PATH"
+    ln -sf "$INSTALL_PATH" "$SHORT_PATH"
     log "installed: $INSTALL_PATH"
+    log "shortcut:  $SHORT_PATH"
 }
 
 ask() {
@@ -1263,7 +1269,7 @@ _tui_draw() {
             hint="Введено: $_TUI_TYPED · Enter — выбрать"
             hint_color="$C_GREEN"
         else
-            hint="↑/↓ или номер · Enter — выбрать"
+            hint="↑/↓ или номер пункта · Enter — выбрать"
         fi
         printf '\r\e[2K\n\r\e[2K   %s%s%s\n' "$hint_color" "$hint" "$C_RESET"
         lines=$((lines + 2))
@@ -1681,7 +1687,7 @@ uninstall_all() {
     echo "Архивы в $BACKUP_DIR останутся."
     confirm "Удалить установку?" "N" || return 0
     remove_timer
-    rm -f "$TIMER_SERVICE" "$TIMER_FILE" "$CONFIG" "$TELEGRAM_CONFIG" "$INSTALL_PATH"
+    rm -f "$TIMER_SERVICE" "$TIMER_FILE" "$CONFIG" "$TELEGRAM_CONFIG" "$INSTALL_PATH" "$SHORT_PATH"
     systemctl daemon-reload 2>/dev/null || true
     echo "Удалено."
     exit 0
@@ -1775,7 +1781,8 @@ main_menu() {
         tui_menu_add 8 "Показать настройки"
         tui_menu_add 9 "Удалить установку" danger
         tui_menu_add 0 "Выход"
-        tui_menu_footer "q — выход · headscale-backup"
+        tui_menu_footer "Быстрый запуск: hs-backup доступен из любой точки системы"
+        tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules"
         if [ -n "$MODE" ]; then
             tui_menu_choose choice 2
         else
@@ -1986,7 +1993,7 @@ setup() {
     echo
     echo "=== 5. Установка ==="
     if [ "$yes" -eq 0 ] && [ "$install" -eq 0 ]; then
-        if [ "$0" != "$INSTALL_PATH" ]; then
+        if ! [ "$0" -ef "$INSTALL_PATH" ]; then
             confirm "Установить скрипт в $INSTALL_PATH?" "Y" && install=1
         fi
     fi

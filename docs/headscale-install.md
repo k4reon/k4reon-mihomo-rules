@@ -176,7 +176,7 @@ DATA_DIR="/var/lib/headscale"
 ```
 
 Дальше можно настроить расписание и Telegram через меню
-`headscale-backup`.
+`headscale-backup` или короткий `hs-backup`.
 
 ## Restore на новом сервере
 

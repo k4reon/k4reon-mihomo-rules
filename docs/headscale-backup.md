@@ -80,8 +80,9 @@ curl -4 -fL -o /tmp/headscale-backup.sh \
     9. Удалить установку
     0. Выход
 
-   ↑/↓ или номер · Enter — выбрать
-   q — выход · headscale-backup
+   ↑/↓ или номер пункта · Enter — выбрать
+   Быстрый запуск: hs-backup доступен из любой точки системы
+   Документация: https://github.com/k4reon/k4reon-mihomo-rules
 ```
 
 Управление: стрелки `↑/↓`, `j/k`, номер пункта + `Enter`,
@@ -109,6 +110,7 @@ NO_TUI=1 headscale-backup
 
 ```sh
 headscale-backup              # меню
+hs-backup                     # то же, короткий алиас
 headscale-backup detect
 headscale-backup setup
 headscale-backup backup

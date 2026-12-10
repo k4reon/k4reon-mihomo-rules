@@ -20,6 +20,7 @@ HEADPLANE_DIR="/etc/headplane"
 HEADPLANE_DATA="/var/lib/headplane"
 HEADPLANE_IMAGE="ghcr.io/tale/headplane:0.8.2"
 BACKUP_TOOL="/usr/local/sbin/headscale-backup"
+SHORT_BACKUP="/usr/local/sbin/hs-backup"
 BACKUP_CONFIG="/etc/headscale-backup.conf"
 BACKUP_DIR="/root/backups/headscale"
 
@@ -757,6 +758,7 @@ install_backup_tool() {
     fetch_url "https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/headscale-backup.sh" "$tmp" \
         || die "не удалось скачать headscale-backup.sh"
     install -m 700 "$tmp" "$BACKUP_TOOL"
+    ln -sf "$BACKUP_TOOL" "$SHORT_BACKUP"
     rm -f "$tmp"
 
     mkdir -p "$BACKUP_DIR"
