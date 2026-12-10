@@ -73,7 +73,7 @@ wget -4 -qO /tmp/headscale-install.sh \
     6. Установить backup-скрипт
 
     7. Статус
-    8. Удалить контейнеры
+    8. Удалить установку
     0. Выход
 
    ↑/↓ или номер пункта · Enter — выбрать
@@ -113,6 +113,44 @@ hs-install headplane-info
 
 Пароль хранится в `/root/headplane-credentials.txt` с правами `600`.
 При показе через меню он не пишется в лог установщика.
+
+## Удаление
+
+Пункт `8) Удалить установку` открывает меню:
+
+```text
+1) Удалить всё полностью (включая бэкапы)
+2) Удалить всё, кроме бэкапов
+3) Только контейнеры (данные сохранить)
+0) Назад
+```
+
+«Полностью» удаляет:
+
+```text
+контейнеры headscale и headplane
+nginx-сайт и basic auth
+/etc/headscale и /var/lib/headscale
+/etc/headplane и /var/lib/headplane
+/etc/headscale-install.conf
+/root/headplane-credentials.txt
+backup-скрипт, конфиг, таймер и сервис
+сертификат Let's Encrypt
+логи установщика и бэкапа
+/root/backups/headscale (только в варианте 1)
+```
+
+Для полного удаления нужно ввести слово `DELETE`.
+Пакеты `nginx`, `docker` и `certbot` не удаляются — они могут быть
+нужны другим сервисам.
+
+Команды:
+
+```sh
+hs-install uninstall --containers   # только контейнеры
+hs-install uninstall --all          # всё, кроме бэкапов
+hs-install uninstall --purge        # всё, включая бэкапы
+```
 
 ## Новая база: домен или IP
 

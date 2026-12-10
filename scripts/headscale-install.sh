@@ -127,7 +127,8 @@ Usage:
   headscale-install headplane-info        show Headplane URL, login and password
   headscale-install backup-tool           install headscale-backup
   headscale-install status                show installed state
-  headscale-install uninstall [--purge]   remove containers (data kept)
+  headscale-install uninstall [--containers|--all|--purge]
+                                       remove containers / data / backups
 
 Install options:
   --mode domain|ip
@@ -1056,27 +1057,135 @@ cmd_status() {
     fi
 }
 
-cmd_uninstall() {
-    local purge=0
-    [ "${1:-}" = "--purge" ] && purge=1
-    is_root || die "run as root"
-
-    echo "Будут удалены контейнеры headscale и headplane."
-    echo "Данные $CONFIG_DIR и $DATA_DIR сохранятся."
+uninstall_containers() {
+    echo "Будут удалены контейнеры headscale и headplane, nginx-сайт и basic auth."
+    echo "Данные $CONFIG_DIR и $DATA_DIR, сертификат и бэкапы сохранятся."
     confirm "Удалить контейнеры?" "N" || return 0
 
     docker rm -f headscale headplane >/dev/null 2>&1 || true
-    rm -f "$NGINX_LINK"
+    rm -f "$NGINX_LINK" "$NGINX_SITE" "$HTPASSWD"
     nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
 
-    if [ "$purge" -eq 1 ]; then
-        echo
-        echo "PURGE: будут удалены $CONFIG_DIR, $DATA_DIR и $HEADPLANE_DIR."
-        confirm "Точно удалить данные?" "N" || { echo "Данные оставлены."; return 0; }
-        rm -rf "$CONFIG_DIR" "$DATA_DIR" "$HEADPLANE_DIR" "$HEADPLANE_DATA"
+    echo "Контейнеры и nginx-сайт удалены. Данные сохранены."
+}
+
+uninstall_everything() {
+    local include_backups="$1"
+
+    echo "Будут удалены:"
+    echo "  контейнеры headscale и headplane"
+    echo "  nginx-сайт, basic auth и $WEBROOT"
+    echo "  $CONFIG_DIR и $DATA_DIR"
+    echo "  $HEADPLANE_DIR и $HEADPLANE_DATA"
+    echo "  $STATE_FILE"
+    echo "  /root/headplane-credentials.txt"
+    echo "  backup-скрипт, конфиг, таймер и сервис"
+    echo "  сертификат ${INSTALL_DOMAIN:-<домен>}"
+    echo "  логи установщика и бэкапа"
+    if [ "$include_backups" -eq 1 ]; then
+        echo "  $BACKUP_DIR (все архивы)"
+    else
+        echo "  $BACKUP_DIR сохранится"
+    fi
+    echo
+    echo "Пакеты nginx, docker и certbot не удаляются."
+    echo "Введи DELETE для подтверждения:"
+    local answer
+    read -r answer || answer=""
+    [ "$answer" = "DELETE" ] || { echo "Отменено."; return 0; }
+
+    docker rm -f headscale headplane >/dev/null 2>&1 || true
+    rm -f "$NGINX_LINK" "$NGINX_SITE" "$HTPASSWD"
+    nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
+
+    if [ -n "$INSTALL_DOMAIN" ] && [ -d "/etc/letsencrypt/live/$INSTALL_DOMAIN" ]; then
+        if command -v certbot >/dev/null 2>&1; then
+            certbot delete --cert-name "$INSTALL_DOMAIN" --non-interactive >/dev/null 2>&1 || true
+        fi
     fi
 
-    log "контейнеры удалены"
+    systemctl disable --now headscale-backup.timer >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/headscale-backup.timer \
+        /etc/systemd/system/headscale-backup.service
+    systemctl daemon-reload 2>/dev/null || true
+
+    rm -rf "$CONFIG_DIR" "$DATA_DIR" "$HEADPLANE_DIR" "$HEADPLANE_DATA" "$WEBROOT"
+    rm -f "$STATE_FILE"
+    rm -f /root/headplane-credentials.txt
+    rm -f "$BACKUP_TOOL" "$SHORT_BACKUP" "$BACKUP_CONFIG"
+    rm -f /etc/headscale-backup.telegram
+    rm -f /var/log/headscale-install.log /var/log/headscale-backup.log
+
+    if [ "$include_backups" -eq 1 ]; then
+        rm -rf "$BACKUP_DIR"
+    fi
+
+    rm -f "$INSTALLER_PATH" "$INSTALLER_SHORT"
+
+    echo "Удалено."
+    exit 0
+}
+
+uninstall_menu() {
+    if ! tui_interactive; then
+        while :; do
+            echo
+            echo "========================================"
+            echo " Удаление установки"
+            echo "========================================"
+            echo "  1) Всё полностью (включая бэкапы)"
+            echo "  2) Всё, кроме бэкапов"
+            echo "  3) Только контейнеры (данные сохранить)"
+            echo "  0) Назад"
+            read -r -p "Выбор: " choice
+            case "$choice" in
+                1) uninstall_everything 1 ;;
+                2) uninstall_everything 0 ;;
+                3) uninstall_containers ;;
+                0) return 0 ;;
+                *) echo "Введите 1–3 или 0." ;;
+            esac
+        done
+    fi
+
+    disable_logging
+    local choice
+    while :; do
+        tui_clear
+        tui_status_card "${C_RED}${C_BOLD}УДАЛЕНИЕ${C_RESET}" \
+            "Headscale" "${INSTALL_MODE:-не установлен} · ${INSTALL_VERSION:-—}" \
+            "Данные" "$CONFIG_DIR, $DATA_DIR" \
+            "Бэкапы" "$BACKUP_DIR"
+        tui_menu_reset
+        tui_menu_add 1 "Удалить всё полностью (включая бэкапы)" danger
+        tui_menu_add 2 "Удалить всё, кроме бэкапов" danger
+        tui_menu_add 3 "Только контейнеры (данные сохранить)"
+        tui_menu_add 0 "Назад"
+        tui_menu_footer "Пароли, ключи, сертификат и бэкапы тоже удаляются"
+        tui_menu_choose choice 1
+
+        case "$choice" in
+            1) uninstall_everything 1 ;;
+            2) uninstall_everything 0 ;;
+            3)
+                uninstall_containers
+                tui_pause
+                ;;
+            0) return 0 ;;
+        esac
+    done
+}
+
+cmd_uninstall() {
+    is_root || die "run as root"
+
+    case "${1:-}" in
+        "") uninstall_menu ;;
+        --containers|containers) uninstall_containers ;;
+        --all|all) uninstall_everything 0 ;;
+        --purge|purge) uninstall_everything 1 ;;
+        *) usage; return 1 ;;
+    esac
 }
 
 # ---------- TUI ----------
@@ -1521,7 +1630,7 @@ main_menu() {
         tui_menu_add 6 "Установить backup-скрипт"
         tui_menu_gap
         tui_menu_add 7 "Статус"
-        tui_menu_add 8 "Удалить контейнеры" danger
+        tui_menu_add 8 "Удалить установку" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: hs-install доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
@@ -1540,7 +1649,11 @@ main_menu() {
                 ;;
             6) cmd_backup_tool ;;
             7) cmd_status ;;
-            8) cmd_uninstall ;;
+            8)
+                disable_logging
+                cmd_uninstall
+                continue
+                ;;
             0)
                 disable_logging
                 tui_cleanup
