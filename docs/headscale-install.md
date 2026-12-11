@@ -173,11 +173,13 @@ tailscale up \
   --hostname=router-1 \
   --accept-dns=false \
   --netfilter-mode=off \
-  --reset && echo "Подключение успешно"
+  --reset
+[ $? -eq 0 ] && echo "Подключение успешно"
 ```
 
-После удачного подключения выводится строка
-`Подключение успешно`, и возвращается приглашение shell.
+Скопировать нужно обе строки. После удачного подключения
+выводится строка `Подключение успешно`, и возвращается
+приглашение shell.
 
 Пояснение флагов:
 
@@ -204,13 +206,15 @@ tailscale up \
 используются:
 
 ```powershell
-tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false; if ($?) { Write-Host "Подключение успешно" }
+tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
+if ($?) { Write-Host "Подключение успешно" }
 ```
 
 В CMD:
 
 ```bat
-tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false && echo Подключение успешно
+tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
+if not errorlevel 1 echo Подключение успешно
 ```
 
 Если `tailscale` не найден в `PATH`, в PowerShell:
@@ -220,17 +224,20 @@ tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname
   --login-server=https://hs.example.com `
   --authkey=КЛЮЧ `
   --hostname=computer `
-  --accept-dns=false; if ($?) { Write-Host "Подключение успешно" }
+  --accept-dns=false
+if ($?) { Write-Host "Подключение успешно" }
 ```
 
 В CMD:
 
 ```bat
-"C:\Program Files\Tailscale\tailscale.exe" up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false && echo Подключение успешно
+"C:\Program Files\Tailscale\tailscale.exe" up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
+if not errorlevel 1 echo Подключение успешно
 ```
 
-После удачного подключения выводится строка
-`Подключение успешно`, и возвращается приглашение.
+Скопировать нужно обе строки. После удачного подключения
+выводится строка `Подключение успешно`, и возвращается
+приглашение.
 
 Если ПК уже был подключён к другому tailnet, добавить
 `--force-reauth`.
@@ -565,6 +572,32 @@ tailscale up ... --force-reauth --reset --accept-risk=lose-ssh
 
 На ПК флаг `--accept-risk=lose-ssh` можно убрать, а
 `--netfilter-mode=off` нужен только для Linux/роутеров.
+
+## Имя узла: Hostname и Name
+
+В `headscale nodes list` есть два имени:
+
+```text
+Hostname  имя, которое сообщает сам клиент
+Name      имя, присвоенное узлу при регистрации
+```
+
+`--hostname` меняет только `Hostname`. Если устройство уже было
+зарегистрировано, повторный `tailscale up --hostname=asus`
+обновит `Hostname`, а `Name` останется прежним.
+
+Переименовать существующий узел:
+
+```sh
+headscale nodes rename asus -i 1
+```
+
+Или удалить узел и подключить заново — тогда `Name` возьмётся
+из нового hostname:
+
+```sh
+headscale nodes delete -i 1
+```
 
 ## Удаление
 

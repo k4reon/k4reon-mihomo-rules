@@ -1350,33 +1350,40 @@ elif isinstance(data, str):
         return 1
     fi
 
-    local cmd cmd_ps cmd_ps_full cmd_cmd cmd_cmd_full ok_msg
+    local cmd cmd_ps cmd_ps_full cmd_cmd cmd_cmd_full ok_msg ok_ps ok_cmd ok_sh
     ok_msg="Подключение успешно"
+    ok_ps="if (\$?) { Write-Host \"$ok_msg\" }"
+    ok_cmd="if not errorlevel 1 echo $ok_msg"
+    ok_sh="[ \$? -eq 0 ] && echo \"$ok_msg\""
 
     if [ "$dev_type" = "pc" ]; then
-        cmd_ps="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false; if (\$?) { Write-Host \"$ok_msg\" }"
-        cmd_cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false && echo $ok_msg"
-        cmd_ps_full="& \"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false; if (\$?) { Write-Host \"$ok_msg\" }"
-        cmd_cmd_full="\"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false && echo $ok_msg"
+        cmd_ps="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
+        cmd_cmd="$cmd_ps"
+        cmd_ps_full="& \"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
+        cmd_cmd_full="\"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
 
         echo "Ключ: $key"
         echo
         echo "=== 4. Команда для ПК ==="
-        echo "PowerShell от администратора:"
+        echo "PowerShell от администратора (скопируй обе строки):"
         echo
         echo "$cmd_ps"
+        echo "$ok_ps"
         echo
-        echo "CMD от администратора:"
+        echo "CMD от администратора (скопируй обе строки):"
         echo
         echo "$cmd_cmd"
+        echo "$ok_cmd"
         echo
         echo "Если tailscale не найден в PATH:"
         echo
         echo "PowerShell:"
         echo "$cmd_ps_full"
+        echo "$ok_ps"
         echo
         echo "CMD:"
         echo "$cmd_cmd_full"
+        echo "$ok_cmd"
         echo
         echo "Флаги:"
         echo "  --login-server  адрес Headscale"
@@ -1384,22 +1391,23 @@ elif isinstance(data, str):
         echo "  --hostname      имя ПК в сети"
         echo "  --accept-dns    не перетирать DNS ПК"
         echo
-        echo "После успешного подключения появится строка:"
-        echo "  $ok_msg"
+        echo "Переменная \$? проверяет, что команда выше выполнилась"
+        echo "успешно, и только тогда печатает \"$ok_msg\"."
         echo
         echo "Если ПК уже был подключён к другому tailnet:"
         echo "  добавьте --force-reauth"
         echo
         echo "Важно: --netfilter-mode=off и --reset на Windows не нужны."
     else
-        cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false --netfilter-mode=off --reset && echo \"$ok_msg\""
+        cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false --netfilter-mode=off --reset"
 
         echo "Ключ: $key"
         echo
         echo "=== 4. Команда для роутера ==="
-        echo "Выполнить на роутере под root:"
+        echo "Выполнить на роутере под root (скопируй обе строки):"
         echo
         echo "$cmd"
+        echo "$ok_sh"
         echo
         echo "Флаги:"
         echo "  --login-server    адрес Headscale"
@@ -1427,16 +1435,19 @@ elif isinstance(data, str):
             echo
             echo "Команда в PowerShell от администратора:"
             echo "$cmd_ps"
+            echo "$ok_ps"
             echo
             echo "Команда в CMD от администратора:"
             echo "$cmd_cmd"
+            echo "$ok_cmd"
             echo
-            echo "Если tailscale не найден в PATH:"
-            echo "  PowerShell: $cmd_ps_full"
-            echo "  CMD:        $cmd_cmd_full"
+            echo "Если tailscale не найден в PATH, PowerShell:"
+            echo "$cmd_ps_full"
+            echo "$ok_ps"
             echo
-            echo "После успешного подключения появится строка:"
-            echo "  $ok_msg"
+            echo "CMD:"
+            echo "$cmd_cmd_full"
+            echo "$ok_cmd"
             echo
             echo "Если ПК уже подключён к другому tailnet, добавьте --force-reauth."
             echo "На Windows не используйте --netfilter-mode и --reset."
@@ -1452,6 +1463,7 @@ elif isinstance(data, str):
             echo
             echo "Команда на роутере:"
             echo "$cmd"
+            echo "$ok_sh"
             echo
             echo "После успешного подключения появится строка:"
             echo "  $ok_msg"
@@ -1637,12 +1649,14 @@ API-КЛЮЧИ (Headplane, скрипты)
 ПОДКЛЮЧЕНИЕ ПК (Windows / macOS / Linux)
   1. Установи Tailscale.
   2. Открой PowerShell или CMD от администратора.
-  3. PowerShell:
+  3. PowerShell (скопируй обе строки):
      tailscale up --login-server=https://ДОМЕН --authkey=КЛЮЧ \
-       --hostname=ИМЯ --accept-dns=false; if ($?) { Write-Host "Подключение успешно" }
-     CMD:
+       --hostname=ИМЯ --accept-dns=false
+     if ($?) { Write-Host "Подключение успешно" }
+     CMD (скопируй обе строки):
      tailscale up --login-server=https://ДОМЕН --authkey=КЛЮЧ ^
-       --hostname=ИМЯ --accept-dns=false && echo Подключение успешно
+       --hostname=ИМЯ --accept-dns=false
+     if not errorlevel 1 echo Подключение успешно
      На Windows --netfilter-mode и --reset не нужны.
      Если ПК уже был подключён к другому tailnet, добавь --force-reauth.
   4. На сервере проверь:
@@ -1684,7 +1698,13 @@ API-КЛЮЧИ (Headplane, скрипты)
     --hostname=ИМЯ \
     --accept-dns=false \
     --netfilter-mode=off \
-    --reset && echo "Подключение успешно"
+    --reset
+  [ $? -eq 0 ] && echo "Подключение успешно"
+
+  Если узел уже был зарегистрирован, --hostname меняет только
+  Hostname, а Name остаётся старым. Переименовать:
+    headscale nodes rename НОВОЕ_ИМЯ -i ID
+  Или удалить узел и подключить заново.
 
 ПЕРЕЕЗД С ОФИЦИАЛЬНОГО TAILSCALE НА HEADSCALE
   1. Создай группу и ключ:
