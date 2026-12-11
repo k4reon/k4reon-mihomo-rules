@@ -1040,6 +1040,34 @@ prune_client_files() {
     find /root -maxdepth 1 -type f -name 'headscale-client-*.txt' -mtime +"$days" -delete 2>/dev/null || true
 }
 
+headscale_user_id() {
+    local name="$1"
+    docker exec headscale headscale users list -o json 2>/dev/null | python3 -c '
+import json, sys
+name = sys.argv[1]
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for user in data or []:
+    if user.get("name") == name:
+        print(user.get("id", ""))
+        break
+' "$name" 2>/dev/null || true
+}
+
+headscale_users_tsv() {
+    docker exec headscale headscale users list -o json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for user in data or []:
+    print(str(user.get("id", "")) + "\t" + str(user.get("name", "")))
+' 2>/dev/null || true
+}
+
 client_setup() {
     is_root || die "run as root"
 
@@ -1064,49 +1092,106 @@ client_setup() {
 
     echo "=== 1. Группа (user) ==="
     echo "Headscale хранит узлы в группах (users). Все роутеры можно положить в одну группу."
-    group=$(ask "Имя группы" "routers")
-    case "$group" in
-        ""|*[!A-Za-z0-9._-]*)
-            echo "Неверное имя группы."
-            [ "$was_logging" -eq 1 ] && enable_logging
-            return 1
-            ;;
-    esac
+    echo
 
-    user_id=$(docker exec headscale headscale users list -o json 2>/dev/null | python3 -c '
-import json, sys
-name = sys.argv[1]
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-for user in data or []:
-    if user.get("name") == name:
-        print(user.get("id", ""))
-        break
-' "$group" 2>/dev/null || true)
+    local groups=() line uid uname choice i
+    mapfile -t groups < <(headscale_users_tsv)
 
-    if [ -z "$user_id" ]; then
-        docker exec headscale headscale users create "$group" >/dev/null 2>&1 || true
-        user_id=$(docker exec headscale headscale users list -o json 2>/dev/null | python3 -c '
-import json, sys
-name = sys.argv[1]
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-for user in data or []:
-    if user.get("name") == name:
-        print(user.get("id", ""))
-        break
-' "$group" 2>/dev/null || true)
-    fi
+    while :; do
+        if [ "$TUI_ACTIVE" -eq 1 ]; then
+            tui_menu_reset
+            tui_menu_add 1 "Создать новую группу"
+            if [ "${#groups[@]}" -gt 0 ]; then
+                tui_menu_add 2 "Добавить в существующую"
+            fi
+            tui_menu_add 0 "Назад"
+            tui_menu_footer "Группа (user) — владелец устройств"
+            tui_menu_choose choice 1
+        else
+            echo "  1) Создать новую группу"
+            if [ "${#groups[@]}" -gt 0 ]; then
+                echo "  2) Добавить в существующую"
+            fi
+            echo "  0) Назад"
+            choice=$(ask "Выбор" "1")
+        fi
 
-    if [ -z "$user_id" ]; then
-        echo "Не удалось создать группу $group."
-        [ "$was_logging" -eq 1 ] && enable_logging
-        return 1
-    fi
+        case "$choice" in
+            1)
+                group=$(ask "Имя новой группы" "routers")
+                case "$group" in
+                    ""|*[!A-Za-z0-9._-]*)
+                        echo "Неверное имя группы."
+                        continue
+                        ;;
+                esac
+
+                user_id=$(headscale_user_id "$group")
+                if [ -n "$user_id" ]; then
+                    echo "Группа $group уже существует, использую её."
+                else
+                    docker exec headscale headscale users create "$group" >/dev/null 2>&1 || true
+                    user_id=$(headscale_user_id "$group")
+                fi
+
+                if [ -n "$user_id" ]; then
+                    break
+                fi
+                echo "Не удалось создать группу $group."
+                ;;
+            2)
+                if [ "${#groups[@]}" -eq 0 ]; then
+                    echo "Существующих групп нет."
+                    continue
+                fi
+
+                if [ "$TUI_ACTIVE" -eq 1 ]; then
+                    tui_menu_reset
+                    i=1
+                    for line in "${groups[@]}"; do
+                        uid="${line%%$'\t'*}"
+                        uname="${line#*$'\t'}"
+                        tui_menu_add "$i" "$uname (ID $uid)"
+                        i=$((i + 1))
+                    done
+                    tui_menu_add 0 "Назад"
+                    tui_menu_choose choice 1
+                else
+                    echo "Существующие группы:"
+                    i=1
+                    for line in "${groups[@]}"; do
+                        uid="${line%%$'\t'*}"
+                        uname="${line#*$'\t'}"
+                        echo "  $i) $uname (ID $uid)"
+                        i=$((i + 1))
+                    done
+                    choice=$(ask "Номер группы" "1")
+                fi
+
+                [ "$choice" = "0" ] && continue
+                if ! [[ "$choice" =~ ^[0-9]+$ ]] || [ "$choice" -lt 1 ] || [ "$choice" -gt "${#groups[@]}" ]; then
+                    echo "Неверный номер."
+                    continue
+                fi
+
+                line="${groups[$((choice - 1))]}"
+                user_id="${line%%$'\t'*}"
+                group="${line#*$'\t'}"
+                if [ -n "$user_id" ]; then
+                    break
+                fi
+                echo "Не удалось выбрать группу."
+                ;;
+            0)
+                [ "$was_logging" -eq 1 ] && enable_logging
+                return 0
+                ;;
+            *)
+                echo "Введите 1, 2 или 0."
+                ;;
+        esac
+    done
+
     echo "Группа: $group (ID $user_id)"
     echo
 
