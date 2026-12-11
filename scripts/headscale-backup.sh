@@ -208,9 +208,9 @@ detect_systemd() {
         unit="headscale.service"
     else
         unit=$(systemctl list-unit-files --type=service --no-legend 2>/dev/null \
-            | awk '$1 ~ /^headscale.*\.service$/ && $1 !~ /^headscale-backup/ { print $1; exit }')
+            | awk '$1 ~ /^headscale.*\.service$/ && $1 !~ /^headscale-(backup|client-prune)/ { print $1; exit }')
         [ -n "$unit" ] || unit=$(systemctl list-units --type=service --all --no-legend 2>/dev/null \
-            | awk '$1 ~ /^headscale.*\.service$/ && $1 !~ /^headscale-backup/ { print $1; exit }')
+            | awk '$1 ~ /^headscale.*\.service$/ && $1 !~ /^headscale-(backup|client-prune)/ { print $1; exit }')
     fi
     [ -n "$unit" ] || return 1
 
@@ -336,7 +336,7 @@ detect_print() {
     echo "Config:    $CONFIG_FILE"
     echo "Data:      $DATA_DIR"
     echo "DB:        $DB_TYPE"
-    echo "Nodes:     $(hs_cmd nodes list -o json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d))' 2>/dev/null || echo unknown)"
+    echo "Nodes:     $(hs_cmd nodes list -o json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); n=d if isinstance(d,list) else (d or {}).get("nodes",[]); print(len(n))' 2>/dev/null || echo unknown)"
     echo "Disk:      $(df -h / 2>/dev/null | awk 'NR==2 { print $4 " free of " $2 " (" $5 " used)" }')"
 }
 
@@ -1486,7 +1486,7 @@ tui_draw_status() {
     if [ -z "$MODE" ]; then
         tui_status_card "$title" \
             "Статус" "${C_YELLOW}не настроен${C_RESET}" \
-            "Архивы" "$(find "$BACKUP_DIR" -maxdepth 1 -name 'headscale-backup-*.tar.gz' 2>/dev/null | wc -l)"
+            "Архивы" "$(find "$BACKUP_DIR" -maxdepth 1 -name 'headscale-backup-*.tar.gz' 2>/dev/null | wc -l || true)"
         return 0
     fi
 
@@ -1503,7 +1503,8 @@ tui_draw_status() {
         | sed -E 's/^server_url:[[:space:]]*"?([^"]*)"?.*/\1/')
     [ -n "$url" ] || url="—"
 
-    archives=$(find "$BACKUP_DIR" -maxdepth 1 -name 'headscale-backup-*.tar.gz' 2>/dev/null | wc -l)
+    archives=$(find "$BACKUP_DIR" -maxdepth 1 -name 'headscale-backup-*.tar.gz' 2>/dev/null | wc -l || true)
+    [ -n "$archives" ] || archives=0
     latest=$(ls -1t "$BACKUP_DIR"/headscale-backup-*.tar.gz 2>/dev/null | head -n1 || true)
     if [ -n "$latest" ]; then
         archives_val="${C_BOLD}${archives}${C_RESET} ${C_DIM}· $(date -r "$latest" '+%d.%m %H:%M') · $(du -h "$latest" | cut -f1)${C_RESET}"
@@ -1554,7 +1555,8 @@ print_status() {
     local version nodes archives timer telegram
     version=$(headscale_version)
     nodes=$(live_nodes_count)
-    archives=$(find "$BACKUP_DIR" -maxdepth 1 -name 'headscale-backup-*.tar.gz' 2>/dev/null | wc -l)
+    archives=$(find "$BACKUP_DIR" -maxdepth 1 -name 'headscale-backup-*.tar.gz' 2>/dev/null | wc -l || true)
+    [ -n "$archives" ] || archives=0
     if [ -f "$TIMER_FILE" ]; then
         timer=$(grep '^OnCalendar=' "$TIMER_FILE" | cut -d= -f2-)
     else
