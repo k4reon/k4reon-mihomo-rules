@@ -1504,6 +1504,50 @@ API-КЛЮЧИ (Headplane, скрипты)
     --netfilter-mode=off \
     --reset
 
+ПЕРЕЕЗД С ОФИЦИАЛЬНОГО TAILSCALE НА HEADSCALE
+  1. Создай группу и ключ:
+       hs-install client-setup
+  2. Убедись, что знаешь, как вернуться к роутеру,
+     если SSH идёт через Tailscale и оборвётся.
+  3. Если доступ только через Tailscale, запусти в фоне:
+       nohup sh -c '
+         sleep 5
+         tailscale up \
+           --login-server=https://ДОМЕН \
+           --authkey=КЛЮЧ \
+           --hostname=ИМЯ \
+           --accept-dns=false \
+           --netfilter-mode=off \
+           --force-reauth \
+           --accept-risk=lose-ssh
+       ' >/tmp/tailscale-switch.log 2>&1 &
+     Если есть LAN/публичный IP/OWRT Hub — можно выполнить сразу:
+       tailscale up \
+         --login-server=https://ДОМЕН \
+         --authkey=КЛЮЧ \
+         --hostname=ИМЯ \
+         --accept-dns=false \
+         --netfilter-mode=off \
+         --force-reauth \
+         --accept-risk=lose-ssh
+  4. После переключения проверь на сервере:
+       headscale nodes list
+     Роутер получит новый IP в Headscale.
+  5. Если роутер не переключился, повтори с --reset:
+       tailscale up ... --force-reauth --reset --accept-risk=lose-ssh
+
+  --force-reauth   принудительно перелогиниться на новый сервер
+  --accept-risk=lose-ssh
+                   подтвердить, что SSH через Tailscale оборвётся
+  --reset          полный сброс состояния клиента (запасной вариант)
+
+  На ПК:
+    --accept-risk=lose-ssh можно убрать;
+    --netfilter-mode=off только для Linux.
+  На Android/iOS:
+    Tailscale → Accounts → Use an alternate/custom server,
+    указать https://ДОМЕН и войти заново.
+
 ПРИМЕЧАНИЕ
   Для команд, которые спрашивают подтверждение, можно добавить --force.
 EOF
