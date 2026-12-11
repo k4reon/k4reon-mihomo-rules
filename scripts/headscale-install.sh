@@ -132,6 +132,7 @@ Usage:
   headscale-install headplane-info        show Headplane URL, login and password
   headscale-install client-setup          create user, preauthkey and router command
   headscale-install client-info           show saved client keys and commands
+  headscale-install group-delete          delete an empty user/group
   headscale-install commands              show server command cheat sheet
   headscale-install backup-tool           install headscale-backup
   headscale-install status                show installed state
@@ -1538,6 +1539,145 @@ elif isinstance(data, str):
     return 0
 }
 
+headscale_user_node_count() {
+    local uid="$1"
+    docker exec headscale headscale nodes list -o json 2>/dev/null | python3 -c '
+import json, sys
+uid = int(sys.argv[1])
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = []
+nodes = data if isinstance(data, list) else (data or {}).get("nodes", [])
+print(sum(1 for n in nodes if (n.get("user") or {}).get("id") == uid))
+' "$uid" 2>/dev/null || echo 0
+}
+
+headscale_user_nodes() {
+    local uid="$1"
+    docker exec headscale headscale nodes list -o json 2>/dev/null | python3 -c '
+import json, sys
+uid = int(sys.argv[1])
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = []
+nodes = data if isinstance(data, list) else (data or {}).get("nodes", [])
+for n in nodes:
+    if (n.get("user") or {}).get("id") != uid:
+        continue
+    name = str(n.get("name") or "")
+    given = str(n.get("given_name") or "")
+    label = name
+    if given and given != name:
+        label += " (" + given + ")"
+    print("  " + str(n.get("id", "")) + ") " + label)
+' "$uid" 2>/dev/null || true
+}
+
+group_delete() {
+    is_root || die "run as root"
+
+    if [ "$(docker inspect -f '{{.State.Running}}' headscale 2>/dev/null || echo false)" != "true" ]; then
+        echo "Headscale не запущен."
+        return 1
+    fi
+
+    local was_logging="$LOGGING_ENABLED"
+    disable_logging
+    [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
+    prune_client_files
+
+    local groups=() line uid uname choice i nodes_count
+    mapfile -t groups < <(headscale_users_tsv)
+    if [ "${#groups[@]}" -eq 0 ]; then
+        echo "Групп нет."
+        [ "$was_logging" -eq 1 ] && enable_logging
+        return 0
+    fi
+
+    while :; do
+        if [ "$TUI_ACTIVE" -eq 1 ]; then
+            tui_clear
+            echo "=== Удалить группу (user) ==="
+            echo "Headscale не удаляет группу, пока в ней есть узлы."
+            echo
+            tui_menu_reset
+            i=1
+            for line in "${groups[@]}"; do
+                uid="${line%%$'\t'*}"
+                uname="${line#*$'\t'}"
+                nodes_count=$(headscale_user_node_count "$uid")
+                tui_menu_add "$i" "$uname (ID $uid, узлов $nodes_count)"
+                i=$((i + 1))
+            done
+            tui_menu_add 0 "Назад"
+            tui_menu_choose choice 1
+        else
+            echo "=== Удалить группу (user) ==="
+            echo "Headscale не удаляет группу, пока в ней есть узлы."
+            echo
+            i=1
+            for line in "${groups[@]}"; do
+                uid="${line%%$'\t'*}"
+                uname="${line#*$'\t'}"
+                nodes_count=$(headscale_user_node_count "$uid")
+                echo "  $i) $uname (ID $uid, узлов $nodes_count)"
+                i=$((i + 1))
+            done
+            echo "  0) Назад"
+            choice=$(ask "Номер группы" "1")
+        fi
+
+        if [ "$choice" = "0" ]; then
+            [ "$was_logging" -eq 1 ] && enable_logging
+            return 0
+        fi
+        if ! [[ "$choice" =~ ^[0-9]+$ ]] || [ "$choice" -lt 1 ] || [ "$choice" -gt "${#groups[@]}" ]; then
+            echo "Неверный номер."
+            continue
+        fi
+
+        line="${groups[$((choice - 1))]}"
+        uid="${line%%$'\t'*}"
+        uname="${line#*$'\t'}"
+        break
+    done
+
+    [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
+    nodes_count=$(headscale_user_node_count "$uid")
+    echo "Группа: $uname (ID $uid)"
+    echo "Узлов:  $nodes_count"
+    echo
+
+    if [ "$nodes_count" -gt 0 ] 2>/dev/null; then
+        echo "Headscale не удалит группу, пока в ней есть узлы."
+        echo "Сначала удали узлы:"
+        echo
+        headscale_user_nodes "$uid"
+        echo
+        echo "  headscale nodes delete -i ID"
+        [ "$was_logging" -eq 1 ] && enable_logging
+        return 1
+    fi
+
+    echo "Удаление группы необратимо."
+    if ! confirm "Удалить группу $uname?" "N"; then
+        [ "$was_logging" -eq 1 ] && enable_logging
+        return 0
+    fi
+
+    if docker exec headscale headscale users destroy --identifier "$uid" --force >/dev/null 2>&1; then
+        echo "Группа $uname удалена."
+        [ "$was_logging" -eq 1 ] && enable_logging
+        return 0
+    fi
+
+    echo "Не удалось удалить группу $uname."
+    [ "$was_logging" -eq 1 ] && enable_logging
+    return 1
+}
+
 client_info() {
     is_root || die "run as root"
 
@@ -2535,8 +2675,9 @@ main_menu() {
         tui_menu_gap
         tui_menu_add 7 "Создать клиента (группа + ключ)"
         tui_menu_add 8 "Показать клиентов (ключи и команды)"
-        tui_menu_add 9 "Памятка по командам"
-        tui_menu_add 10 "Удалить установку" danger
+        tui_menu_add 9 "Удалить группу (user)"
+        tui_menu_add 10 "Памятка по командам"
+        tui_menu_add 11 "Удалить установку" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: hs-install доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
@@ -2568,11 +2709,17 @@ main_menu() {
                 ;;
             9)
                 disable_logging
-                print_commands_help
+                group_delete
                 tui_pause
                 continue
                 ;;
             10)
+                disable_logging
+                print_commands_help
+                tui_pause
+                continue
+                ;;
+            11)
                 disable_logging
                 cmd_uninstall
                 continue
@@ -2615,8 +2762,9 @@ main_menu_plain() {
         echo "  6) Установить backup-скрипт"
         echo "  7) Создать клиента (группа + ключ)"
         echo "  8) Показать клиентов (ключи и команды)"
-        echo "  9) Памятка по командам"
-        echo "  10) Удалить установку"
+        echo "  9) Удалить группу (user)"
+        echo "  10) Памятка по командам"
+        echo "  11) Удалить установку"
         echo "  0) Выход"
         read -r -p "Выбор: " choice
         case "$choice" in
@@ -2628,10 +2776,11 @@ main_menu_plain() {
             6) cmd_backup_tool ;;
             7) client_setup ;;
             8) client_info ;;
-            9) print_commands_help ;;
-            10) cmd_uninstall ;;
+            9) group_delete ;;
+            10) print_commands_help ;;
+            11) cmd_uninstall ;;
             0) exit 0 ;;
-            *) echo "Введите 1–10 или 0." ;;
+            *) echo "Введите 1–11 или 0." ;;
         esac
     done
 }
@@ -2667,6 +2816,10 @@ case "${1:-}" in
     client-info)
         install_self
         client_info
+        ;;
+    group-delete)
+        install_self
+        group_delete
         ;;
     commands)
         print_commands_help
