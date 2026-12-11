@@ -1068,6 +1068,12 @@ for user in data or []:
 ' 2>/dev/null || true
 }
 
+print_group_header() {
+    echo "=== 1. Группа (user) ==="
+    echo "Headscale хранит узлы в группах (users). Все роутеры можно положить в одну группу."
+    echo
+}
+
 client_setup() {
     is_root || die "run as root"
 
@@ -1090,14 +1096,19 @@ client_setup() {
     fi
     [ -n "$login" ] || login="https://<домен>"
 
-    echo "=== 1. Группа (user) ==="
-    echo "Headscale хранит узлы в группах (users). Все роутеры можно положить в одну группу."
-    echo
+    if [ "$TUI_ACTIVE" -eq 0 ]; then
+        print_group_header
+    fi
 
     local groups=() line uid uname choice i
     mapfile -t groups < <(headscale_users_tsv)
 
     while :; do
+        if [ "$TUI_ACTIVE" -eq 1 ]; then
+            tui_clear
+            print_group_header
+        fi
+
         if [ "$TUI_ACTIVE" -eq 1 ]; then
             tui_menu_reset
             tui_menu_add 1 "Создать новую группу"
@@ -1146,6 +1157,10 @@ client_setup() {
                 fi
 
                 if [ "$TUI_ACTIVE" -eq 1 ]; then
+                    tui_clear
+                    print_group_header
+                    echo "Существующие группы:"
+                    echo
                     tui_menu_reset
                     i=1
                     for line in "${groups[@]}"; do
@@ -1192,6 +1207,7 @@ client_setup() {
         esac
     done
 
+    [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
     echo "Группа: $group (ID $user_id)"
     echo
 
