@@ -1211,16 +1211,120 @@ client_setup() {
     echo "Группа: $group (ID $user_id)"
     echo
 
-    echo "=== 2. Ключ для клиента ==="
-    echo "Ключ нужен для первичного подключения роутера к Headscale."
-    hostname=$(ask "Имя роутера (hostname)" "router-1")
+    echo "=== 2. Тип устройства ==="
+    local dev_choice dev_type
+    dev_type=""
+    while [ -z "$dev_type" ]; do
+        if [ "$TUI_ACTIVE" -eq 1 ]; then
+            tui_clear
+            echo "=== 2. Тип устройства ==="
+            echo "Куда подключаем нового клиента."
+            echo
+            tui_menu_reset
+            tui_menu_add 1 "Роутер (Linux / OpenWrt)"
+            tui_menu_add 2 "ПК (Windows / macOS / Linux)"
+            tui_menu_add 3 "Телефон (Android / iPhone)"
+            tui_menu_add 0 "Назад"
+            tui_menu_choose dev_choice 1
+        else
+            echo "  1) Роутер (Linux / OpenWrt)"
+            echo "  2) ПК (Windows / macOS / Linux)"
+            echo "  3) Телефон (Android / iPhone)"
+            echo "  0) Назад"
+            dev_choice=$(ask "Выбор" "1")
+        fi
+
+        case "$dev_choice" in
+            1) dev_type="router" ;;
+            2) dev_type="pc" ;;
+            3) dev_type="phone" ;;
+            0)
+                [ "$was_logging" -eq 1 ] && enable_logging
+                return 0
+                ;;
+            *) echo "Введите 1, 2 или 3." ;;
+        esac
+    done
+
+    if [ "$dev_type" = "phone" ]; then
+        echo "=== 3. Телефон ==="
+        hostname=$(ask "Имя телефона (для файла)" "phone")
+    elif [ "$dev_type" = "pc" ]; then
+        echo "=== 3. Ключ для клиента ==="
+        echo "Ключ нужен для первичного подключения ПК к Headscale."
+        hostname=$(ask "Имя ПК (hostname)" "computer")
+    else
+        echo "=== 3. Ключ для клиента ==="
+        echo "Ключ нужен для первичного подключения роутера к Headscale."
+        hostname=$(ask "Имя роутера (hostname)" "router-1")
+    fi
     case "$hostname" in
         ""|*[!A-Za-z0-9.-]*)
-            echo "Неверное имя роутера."
+            echo "Неверное имя."
             [ "$was_logging" -eq 1 ] && enable_logging
             return 1
             ;;
     esac
+
+    if [ "$dev_type" = "phone" ]; then
+        [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
+        echo "=== 4. Подключение телефона ==="
+        echo "Мобильный клиент не принимает --authkey, поэтому вход"
+        echo "выполняется в приложении, а устройство подтверждается"
+        echo "на сервере."
+        echo
+        echo "1. Установи Tailscale (Google Play / App Store)."
+        echo "2. Открой приложение → аккаунт →"
+        echo "   Use a custom coordination server / Use an alternate server."
+        echo "3. Укажи адрес:"
+        echo
+        echo "   $login"
+        echo
+        echo "4. Войди в аккаунт."
+        echo "5. На сервере подтверди устройство:"
+        echo "   headscale nodes list"
+        echo "   headscale nodes register --user $user_id --key nodekey:..."
+        echo "   В 0.29 может быть:"
+        echo "   headscale auth register --auth-id ID --user $user_id"
+        echo
+        echo "Мобильные клиенты работают только по HTTPS."
+        case "$login" in
+            http://*)
+                echo "Внимание: сейчас включён IP-режим без HTTPS —"
+                echo "телефон к такому серверу не подключится."
+                ;;
+        esac
+
+        safe_host=$(printf '%s' "$hostname" | tr -c 'A-Za-z0-9._-' '_')
+        ts=$(date '+%Y-%m-%d_%H-%M-%S')
+        file="/root/headscale-client-${safe_host}-${ts}.txt"
+        {
+            echo "Headscale: $login"
+            echo "Группа:   $group (ID $user_id)"
+            echo "Тип:      телефон (Android / iPhone)"
+            echo "Клиент:   $hostname"
+            echo
+            echo "Подключение:"
+            echo "1. Установить Tailscale."
+            echo "2. Приложение → аккаунт → Use a custom coordination server."
+            echo "3. Указать адрес: $login"
+            echo "4. Войти в аккаунт."
+            echo "5. Подтвердить устройство на сервере:"
+            echo "   headscale nodes list"
+            echo "   headscale nodes register --user $user_id --key nodekey:..."
+            echo "   В 0.29: headscale auth register --auth-id ID --user $user_id"
+            echo
+            echo "Мобильные клиенты работают только по HTTPS."
+        } > "$file"
+        chmod 600 "$file"
+        echo
+        echo "Сохранено: $file"
+        echo "Посмотреть позже: hs-install client-info"
+
+        [ "$was_logging" -eq 1 ] && enable_logging
+        return 0
+    fi
+
     expiration=$(ask "Срок ключа" "87600h")
 
     raw=$(docker exec headscale headscale preauthkeys create \
@@ -1246,36 +1350,85 @@ elif isinstance(data, str):
         return 1
     fi
 
-    cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false --netfilter-mode=off --reset"
+    local cmd_win
+    if [ "$dev_type" = "pc" ]; then
+        cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
+        cmd_win="& \"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
 
-    echo "Ключ: $key"
-    echo
-    echo "=== 3. Команда для роутера ==="
-    echo "Выполнить на роутере под root:"
-    echo
-    echo "$cmd"
-    echo
-    echo "Флаги:"
-    echo "  --login-server    адрес Headscale"
-    echo "  --authkey         ключ для подключения"
-    echo "  --hostname        имя роутера в сети"
-    echo "  --accept-dns      не перетирать DNS роутера"
-    echo "  --netfilter-mode  не ставить firewall-правила Tailscale"
-    echo "  --reset           сбросить старое состояние клиента"
+        echo "Ключ: $key"
+        echo
+        echo "=== 4. Команда для ПК ==="
+        echo "Выполнить в PowerShell от администратора:"
+        echo
+        echo "$cmd_win"
+        echo
+        echo "Или в CMD от администратора:"
+        echo
+        echo "\"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
+        echo
+        echo "Флаги:"
+        echo "  --login-server  адрес Headscale"
+        echo "  --authkey       ключ для подключения"
+        echo "  --hostname      имя ПК в сети"
+        echo "  --accept-dns    не перетирать DNS ПК"
+        echo
+        echo "Если ПК уже был подключён к другому tailnet:"
+        echo "  добавьте --force-reauth"
+        echo
+        echo "Важно: --netfilter-mode=off и --reset на Windows не нужны."
+    else
+        cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false --netfilter-mode=off --reset"
+
+        echo "Ключ: $key"
+        echo
+        echo "=== 4. Команда для роутера ==="
+        echo "Выполнить на роутере под root:"
+        echo
+        echo "$cmd"
+        echo
+        echo "Флаги:"
+        echo "  --login-server    адрес Headscale"
+        echo "  --authkey         ключ для подключения"
+        echo "  --hostname        имя роутера в сети"
+        echo "  --accept-dns      не перетирать DNS роутера"
+        echo "  --netfilter-mode  не ставить firewall-правила Tailscale"
+        echo "  --reset           сбросить старое состояние клиента"
+    fi
 
     safe_host=$(printf '%s' "$hostname" | tr -c 'A-Za-z0-9._-' '_')
     ts=$(date '+%Y-%m-%d_%H-%M-%S')
     file="/root/headscale-client-${safe_host}-${ts}.txt"
-    cat > "$file" <<EOF
-Headscale: $login
-Группа:   $group (ID $user_id)
-Клиент:   $hostname
-Ключ:     $key
-Срок:     $expiration
-
-Команда на роутере:
-$cmd
-EOF
+    if [ "$dev_type" = "pc" ]; then
+        {
+            echo "Headscale: $login"
+            echo "Группа:   $group (ID $user_id)"
+            echo "Тип:      ПК (Windows/macOS/Linux)"
+            echo "Клиент:   $hostname"
+            echo "Ключ:     $key"
+            echo "Срок:     $expiration"
+            echo
+            echo "Команда в PowerShell от администратора:"
+            echo "$cmd_win"
+            echo
+            echo "Команда в CMD от администратора:"
+            echo "\"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
+            echo
+            echo "Если ПК уже подключён к другому tailnet, добавьте --force-reauth."
+            echo "На Windows не используйте --netfilter-mode и --reset."
+        } > "$file"
+    else
+        {
+            echo "Headscale: $login"
+            echo "Группа:   $group (ID $user_id)"
+            echo "Тип:      роутер"
+            echo "Клиент:   $hostname"
+            echo "Ключ:     $key"
+            echo "Срок:     $expiration"
+            echo
+            echo "Команда на роутере:"
+            echo "$cmd"
+        } > "$file"
+    fi
     chmod 600 "$file"
     echo
     echo "Сохранено: $file"

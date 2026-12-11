@@ -140,15 +140,27 @@ hs-install client-setup
 Если создавать новую — спросит имя; если такая уже есть,
 использует её.
 
-Дальше спрашивает:
+Затем нужно выбрать тип устройства:
+
+```text
+1) Роутер (Linux / OpenWrt)
+2) ПК (Windows / macOS / Linux)
+3) Телефон (Android / iPhone)
+0) Назад
+```
+
+От типа зависит текст подключения и набор флагов.
+
+### Роутер
+
+Скрипт спрашивает:
 
 ```text
 Имя роутера (hostname) [router-1]:
 Срок ключа [87600h]:
 ```
 
-Создаёт группу (в Headscale — `user`), переиспользуемый ключ и
-печатает готовую команду:
+Создаёт переиспользуемый ключ и печатает команду:
 
 ```sh
 tailscale up \
@@ -170,6 +182,60 @@ tailscale up \
 --netfilter-mode  не ставить firewall-правила Tailscale
 --reset           сбросить старое состояние клиента
 ```
+
+### ПК
+
+Скрипт спрашивает:
+
+```text
+Имя ПК (hostname) [computer]:
+Срок ключа [87600h]:
+```
+
+Печатает команду для PowerShell и CMD от администратора.
+Флаги `--netfilter-mode` и `--reset` для Windows не
+используются:
+
+```powershell
+& "C:\Program Files\Tailscale\tailscale.exe" up `
+  --login-server=https://hs.example.com `
+  --authkey=КЛЮЧ `
+  --hostname=computer `
+  --accept-dns=false
+```
+
+В CMD:
+
+```bat
+"C:\Program Files\Tailscale\tailscale.exe" up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
+```
+
+Если ПК уже был подключён к другому tailnet, добавить
+`--force-reauth`.
+
+### Телефон
+
+Ключ не создаётся: мобильное приложение не принимает
+`--authkey`. Скрипт печатает инструкцию:
+
+```text
+1. Установить Tailscale.
+2. Приложение → аккаунт → Use a custom coordination server.
+3. Указать адрес https://hs.example.com
+4. Войти в аккаунт.
+5. Подтвердить устройство на сервере:
+   headscale nodes list
+   headscale nodes register --user ID --key nodekey:...
+```
+
+В 0.29 вместо `nodes register` может быть:
+
+```sh
+headscale auth register --auth-id ID --user USER_ID
+```
+
+Мобильные клиенты работают только по HTTPS, поэтому IP-режим
+для них не подходит.
 
 Ключ и команда сохраняются в:
 
