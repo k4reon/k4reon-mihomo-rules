@@ -177,7 +177,12 @@ CLIENT_RETENTION_DAYS="30"
 `0` — хранить бессрочно.
 
 Очистка старых файлов выполняется при запуске меню, `status`,
-`client-info` или `client-setup`.
+`client-info` или `client-setup`, а также ежедневно systemd-таймером
+`headscale-client-prune.timer` в 04:00 МСК.
+
+Таймер использует `CLIENT_RETENTION_DAYS` из
+`/etc/headscale-install.conf`, поэтому при изменении срока
+перезапускать его не нужно.
 
 ## Показать клиентов
 
@@ -285,6 +290,95 @@ headscale version
 ID устройства и группы берутся из `nodes list` / `users list`.
 Для команд с подтверждением можно добавить `--force`.
 
+## Подключение ПК и телефона
+
+### Windows / macOS / Linux
+
+1. Установить Tailscale.
+2. Открыть PowerShell или терминал.
+3. Выполнить ту же команду, что для роутера:
+
+```sh
+tailscale up \
+  --login-server=https://ДОМЕН \
+  --authkey=КЛЮЧ \
+  --hostname=ИМЯ \
+  --accept-dns=false \
+  --netfilter-mode=off \
+  --reset
+```
+
+На Windows/macOS `--netfilter-mode=off` можно убрать, если
+команда ругается на неизвестный флаг:
+
+```sh
+tailscale up \
+  --login-server=https://ДОМЕН \
+  --authkey=КЛЮЧ \
+  --hostname=ИМЯ \
+  --accept-dns=false \
+  --reset
+```
+
+`--reset` нужен, если компьютер раньше был подключён к другому
+серверу.
+
+4. Проверить на сервере:
+
+```sh
+headscale nodes list
+```
+
+Устройство должно появиться и стать online.
+
+### Android
+
+1. Установить Tailscale из Google Play.
+2. Открыть приложение → Settings (шестерёнка) → Accounts.
+3. В правом верхнем углу (⋮) выбрать
+   **Use an alternate server** / **Use custom coordination server**.
+4. Указать:
+
+```text
+https://ДОМЕН
+```
+
+5. Войти. Браузер покажет команду для регистрации устройства.
+6. На сервере выполнить:
+
+```sh
+headscale nodes list
+headscale nodes register --user ID --key nodekey:...
+```
+
+В 0.29 вместо `nodes register` может быть:
+
+```sh
+headscale auth register --auth-id ID --user USER_ID
+```
+
+7. Вернуться в приложение и нажать **Connect**.
+
+### iPhone / iPad
+
+1. Установить Tailscale.
+2. Открыть приложение → иконка аккаунта → **Log in**.
+3. В верхнем меню выбрать **Use custom coordination server**.
+4. Указать `https://ДОМЕН`, войти.
+5. Подтвердить устройство на сервере так же, как для Android.
+
+### macOS / Windows через GUI
+
+1. Tailscale → Settings → Accounts.
+2. Указать **Custom coordination server**: `https://ДОМЕН`.
+3. Войти и подтвердить устройство на сервере.
+
+Для автоматической регистрации без подтверждения удобнее CLI
+с `--authkey`.
+
+Мобильные клиенты работают только с HTTPS, поэтому IP-режим
+для телефонов не подходит.
+
 ## Удаление
 
 Пункт `11) Удалить установку` открывает меню:
@@ -308,6 +402,7 @@ nginx-сайт и basic auth
 /root/headscale-client-*.txt и памятка команд
 /usr/local/bin/headscale (обёртка CLI)
 backup-скрипт, конфиг, таймер и сервис
+таймер очистки клиентских файлов
 сертификат Let's Encrypt
 логи установщика и бэкапа
 /root/backups/headscale (только в варианте 1)
@@ -513,6 +608,12 @@ API-ключ: база заменяется архивом, старый клю�
 ```text
 /usr/local/sbin/headscale-backup
 /etc/headscale-backup.conf
+/usr/local/bin/headscale
+/root/headscale-client-*.txt
+/root/headscale-commands.txt
+/usr/local/sbin/headscale-client-prune
+/etc/systemd/system/headscale-client-prune.service
+/etc/systemd/system/headscale-client-prune.timer
 /etc/headscale/config.yaml
 /var/lib/headscale/
 /etc/headplane/config.yaml

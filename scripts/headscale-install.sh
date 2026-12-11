@@ -27,6 +27,9 @@ BACKUP_DIR="/root/backups/headscale"
 INSTALLER_PATH="/usr/local/sbin/headscale-install"
 INSTALLER_SHORT="/usr/local/sbin/hs-install"
 HEADSCALE_CLI="/usr/local/bin/headscale"
+PRUNE_BIN="/usr/local/sbin/headscale-client-prune"
+PRUNE_SERVICE="/etc/systemd/system/headscale-client-prune.service"
+PRUNE_TIMER="/etc/systemd/system/headscale-client-prune.timer"
 
 INSTALL_MODE=""
 INSTALL_DOMAIN=""
@@ -233,6 +236,45 @@ else
 fi
 EOF
     chmod 755 "$HEADSCALE_CLI"
+}
+
+install_client_prune_timer() {
+    cat > "$PRUNE_BIN" <<'EOF'
+#!/bin/sh
+. /etc/headscale-install.conf 2>/dev/null || true
+days="${CLIENT_RETENTION_DAYS:-30}"
+case "$days" in
+    ''|*[!0-9]*) exit 0 ;;
+esac
+[ "$days" -gt 0 ] || exit 0
+find /root -maxdepth 1 -type f -name 'headscale-client-*.txt' -mtime +"$days" -delete 2>/dev/null || true
+EOF
+    chmod 700 "$PRUNE_BIN"
+
+    cat > "$PRUNE_SERVICE" <<EOF
+[Unit]
+Description=Prune old Headscale client files
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=$PRUNE_BIN
+EOF
+
+    cat > "$PRUNE_TIMER" <<'EOF'
+[Unit]
+Description=Daily prune of Headscale client files
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Europe/Moscow
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable --now headscale-client-prune.timer >/dev/null 2>&1 || true
 }
 
 write_state() {
@@ -548,6 +590,7 @@ install_base() {
     start_headscale
     create_headscale_cli
     write_state
+    install_client_prune_timer
 }
 
 install_stack() {
@@ -1309,6 +1352,48 @@ API-КЛЮЧИ (Headplane, скрипты)
   headscale nodes list -o json | jq .
       Просмотр списка устройств через jq.
 
+ПОДКЛЮЧЕНИЕ ПК (Windows / macOS / Linux)
+  1. Установи Tailscale.
+  2. Открой PowerShell (Windows) или терминал (macOS/Linux).
+  3. Выполни ту же команду, что для роутера:
+     tailscale up --login-server=https://ДОМЕН --authkey=КЛЮЧ \
+       --hostname=ИМЯ --accept-dns=false --netfilter-mode=off --reset
+     На Windows/macOS --netfilter-mode=off можно убрать, если ругается:
+     tailscale up --login-server=https://ДОМЕН --authkey=КЛЮЧ \
+       --hostname=ИМЯ --accept-dns=false --reset
+     (--reset нужен, если ПК раньше был подключён к другому серверу)
+  4. На сервере проверь:
+     headscale nodes list
+     Устройство должно стать online.
+
+ПОДКЛЮЧЕНИЕ ANDROID
+  1. Установи Tailscale из Google Play.
+  2. Открой приложение → Settings (шестерёнка) → Accounts.
+  3. В правом верхнем углу (⋮) выбери
+     "Use an alternate server" / "Use custom coordination server".
+  4. Введи https://ДОМЕН
+     (мобильные клиенты требуют HTTPS, IP-режим им не подходит).
+  5. Войди; браузер покажет команду для сервера.
+  6. На сервере выполни:
+     headscale nodes list
+     headscale nodes register --user ID --key nodekey:...
+     или в 0.29:
+     headscale auth register --auth-id ID --user USER_ID
+  7. Вернись в приложение и нажми Connect.
+
+ПОДКЛЮЧЕНИЕ IPHONE / IPAD
+  1. Установи Tailscale.
+  2. Открой приложение → иконка аккаунта → Log in.
+  3. В верхнем меню выбери "Use custom coordination server".
+  4. Введи https://ДОМЕН и войди.
+  5. Подтверди устройство на сервере так же, как для Android.
+
+ПОДКЛЮЧЕНИЕ macOS / WINDOWS через GUI
+  1. Tailscale → Settings → Accounts.
+  2. Укажи Custom coordination server: https://ДОМЕН.
+  3. Войди и подтверди устройство на сервере.
+  Для автоматической регистрации удобнее CLI с --authkey.
+
 ПОДКЛЮЧЕНИЕ РОУТЕРА
   tailscale up \
     --login-server=https://ДОМЕН \
@@ -1454,6 +1539,7 @@ uninstall_everything() {
     echo "  /root/headscale-client-*.txt и памятка команд"
     echo "  /usr/local/bin/headscale (обёртка CLI)"
     echo "  backup-скрипт, конфиг, таймер и сервис"
+    echo "  таймер очистки клиентских файлов"
     echo "  сертификат ${INSTALL_DOMAIN:-<домен>}"
     echo "  логи установщика и бэкапа"
     if [ "$include_backups" -eq 1 ]; then
@@ -1479,8 +1565,10 @@ uninstall_everything() {
     fi
 
     systemctl disable --now headscale-backup.timer >/dev/null 2>&1 || true
+    systemctl disable --now headscale-client-prune.timer >/dev/null 2>&1 || true
     rm -f /etc/systemd/system/headscale-backup.timer \
-        /etc/systemd/system/headscale-backup.service
+        /etc/systemd/system/headscale-backup.service \
+        "$PRUNE_TIMER" "$PRUNE_SERVICE" "$PRUNE_BIN"
     systemctl daemon-reload 2>/dev/null || true
 
     rm -rf "$CONFIG_DIR" "$DATA_DIR" "$HEADPLANE_DIR" "$HEADPLANE_DATA" "$WEBROOT"
