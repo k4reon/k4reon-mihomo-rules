@@ -127,6 +127,7 @@ Usage:
   headscale-install headplane             install / update Headplane
   headscale-install headplane-info        show Headplane URL, login and password
   headscale-install client-setup          create user, preauthkey and router command
+  headscale-install client-info           show saved client keys and commands
   headscale-install commands              show server command cheat sheet
   headscale-install backup-tool           install headscale-backup
   headscale-install status                show installed state
@@ -1123,6 +1124,7 @@ EOF
     chmod 600 "$file"
     echo
     echo "Сохранено: $file"
+    echo "Посмотреть позже: hs-install client-info"
 
     case "$login" in
         http://*)
@@ -1130,6 +1132,80 @@ EOF
             ;;
     esac
 
+    [ "$was_logging" -eq 1 ] && enable_logging
+    return 0
+}
+
+client_info() {
+    is_root || die "run as root"
+
+    local was_logging="$LOGGING_ENABLED"
+    disable_logging
+    [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
+
+    local files=() f choice i
+    shopt -s nullglob
+    files=(/root/headscale-client-*.txt)
+    shopt -u nullglob
+
+    if [ "${#files[@]}" -eq 0 ]; then
+        echo "Сохранённых клиентов нет."
+        echo "Создать: hs-install client-setup"
+        [ "$was_logging" -eq 1 ] && enable_logging
+        return 0
+    fi
+
+    if [ "${#files[@]}" -gt 1 ]; then
+        if [ ! -t 0 ]; then
+            echo "Сохранённые клиенты:"
+            for f in "${files[@]}"; do
+                echo "  $f"
+            done
+            echo "Для просмотра: cat <файл>"
+            [ "$was_logging" -eq 1 ] && enable_logging
+            return 0
+        fi
+
+        if [ "$TUI_ACTIVE" -eq 1 ]; then
+            tui_menu_reset
+            i=1
+            for f in "${files[@]}"; do
+                tui_menu_add "$i" "$(basename "$f")"
+                i=$((i + 1))
+            done
+            tui_menu_add 0 "Назад"
+            tui_menu_footer "Сохранённые ключи и команды"
+            tui_menu_choose choice 1
+            if [ "$choice" = "0" ]; then
+                [ "$was_logging" -eq 1 ] && enable_logging
+                return 0
+            fi
+            f="${files[$((choice - 1))]}"
+        else
+            echo "Сохранённые клиенты:"
+            i=1
+            for f in "${files[@]}"; do
+                echo "  $i) $(basename "$f")"
+                i=$((i + 1))
+            done
+            choice=$(ask "Номер клиента" "1")
+            if ! [[ "$choice" =~ ^[0-9]+$ ]] || [ "$choice" -lt 1 ] || [ "$choice" -gt "${#files[@]}" ]; then
+                echo "Неверный номер."
+                [ "$was_logging" -eq 1 ] && enable_logging
+                return 1
+            fi
+            f="${files[$((choice - 1))]}"
+        fi
+    else
+        f="${files[0]}"
+    fi
+
+    echo
+    echo "=== $(basename "$f") ==="
+    cat "$f"
+    echo
+    echo "Файл: $f"
+    echo "Если файл потерян, ключ восстановить нельзя — создай новый через client-setup."
     [ "$was_logging" -eq 1 ] && enable_logging
     return 0
 }
@@ -1917,9 +1993,10 @@ main_menu() {
         tui_menu_add 6 "Установить backup-скрипт"
         tui_menu_gap
         tui_menu_add 7 "Создать клиента (группа + ключ)"
-        tui_menu_add 8 "Памятка по командам"
-        tui_menu_add 9 "Статус"
-        tui_menu_add 10 "Удалить установку" danger
+        tui_menu_add 8 "Показать клиентов (ключи и команды)"
+        tui_menu_add 9 "Памятка по командам"
+        tui_menu_add 10 "Статус"
+        tui_menu_add 11 "Удалить установку" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: hs-install доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
@@ -1945,12 +2022,18 @@ main_menu() {
                 ;;
             8)
                 disable_logging
+                client_info
+                tui_pause
+                continue
+                ;;
+            9)
+                disable_logging
                 print_commands_help
                 tui_pause
                 continue
                 ;;
-            9) cmd_status ;;
-            10)
+            10) cmd_status ;;
+            11)
                 disable_logging
                 cmd_uninstall
                 continue
@@ -1990,9 +2073,10 @@ main_menu_plain() {
         echo "  5) Показать доступ к Headplane"
         echo "  6) Установить backup-скрипт"
         echo "  7) Создать клиента (группа + ключ)"
-        echo "  8) Памятка по командам"
-        echo "  9) Статус"
-        echo "  10) Удалить установку"
+        echo "  8) Показать клиентов (ключи и команды)"
+        echo "  9) Памятка по командам"
+        echo "  10) Статус"
+        echo "  11) Удалить установку"
         echo "  0) Выход"
         read -r -p "Выбор: " choice
         case "$choice" in
@@ -2003,11 +2087,12 @@ main_menu_plain() {
             5) cmd_headplane_info ;;
             6) cmd_backup_tool ;;
             7) client_setup ;;
-            8) print_commands_help ;;
-            9) cmd_status ;;
-            10) cmd_uninstall ;;
+            8) client_info ;;
+            9) print_commands_help ;;
+            10) cmd_status ;;
+            11) cmd_uninstall ;;
             0) exit 0 ;;
-            *) echo "Введите 1–10 или 0." ;;
+            *) echo "Введите 1–11 или 0." ;;
         esac
     done
 }
@@ -2039,6 +2124,10 @@ case "${1:-}" in
     client-setup)
         install_self
         client_setup
+        ;;
+    client-info)
+        install_self
+        client_info
         ;;
     commands)
         print_commands_help
