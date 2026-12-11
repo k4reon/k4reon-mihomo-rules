@@ -173,8 +173,11 @@ tailscale up \
   --hostname=router-1 \
   --accept-dns=false \
   --netfilter-mode=off \
-  --reset
+  --reset && echo "Подключение успешно"
 ```
+
+После удачного подключения выводится строка
+`Подключение успешно`, и возвращается приглашение shell.
 
 Пояснение флагов:
 
@@ -196,12 +199,18 @@ tailscale up \
 Срок ключа [87600h]:
 ```
 
-Печатает команду для PowerShell или CMD от администратора.
+Печатает команды для PowerShell и CMD от администратора.
 Флаги `--netfilter-mode` и `--reset` для Windows не
 используются:
 
-```sh
-tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
+```powershell
+tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false; if ($?) { Write-Host "Подключение успешно" }
+```
+
+В CMD:
+
+```bat
+tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false && echo Подключение успешно
 ```
 
 Если `tailscale` не найден в `PATH`, в PowerShell:
@@ -211,14 +220,17 @@ tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname
   --login-server=https://hs.example.com `
   --authkey=КЛЮЧ `
   --hostname=computer `
-  --accept-dns=false
+  --accept-dns=false; if ($?) { Write-Host "Подключение успешно" }
 ```
 
 В CMD:
 
 ```bat
-"C:\Program Files\Tailscale\tailscale.exe" up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
+"C:\Program Files\Tailscale\tailscale.exe" up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false && echo Подключение успешно
 ```
+
+После удачного подключения выводится строка
+`Подключение успешно`, и возвращается приглашение.
 
 Если ПК уже был подключён к другому tailnet, добавить
 `--force-reauth`.
