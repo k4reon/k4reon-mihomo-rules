@@ -1087,7 +1087,7 @@ client_setup() {
     [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
     prune_client_files
 
-    local login group hostname expiration user_id raw key cmd file safe_host ts
+    local login group hostname expiration user_id raw key cmd file safe_host ts router_move
     if [ -n "$INSTALL_URL" ]; then
         login="$INSTALL_URL"
     else
@@ -1246,6 +1246,41 @@ client_setup() {
         esac
     done
 
+    router_move="no"
+    if [ "$dev_type" = "router" ]; then
+        local move_choice
+        while :; do
+            if [ "$TUI_ACTIVE" -eq 1 ]; then
+                tui_clear
+                echo "=== 2. Тип роутера ==="
+                echo "Роутер уже подключён к другому Tailscale или Headscale?"
+                echo
+                tui_menu_reset
+                tui_menu_add 1 "Нет, новый роутер"
+                tui_menu_add 2 "Да, уже подключён"
+                tui_menu_add 0 "Назад"
+                tui_menu_choose move_choice 1
+            else
+                echo
+                echo "Роутер уже подключён к другому Tailscale или Headscale?"
+                echo "  1) Нет, новый роутер"
+                echo "  2) Да, уже подключён"
+                echo "  0) Назад"
+                move_choice=$(ask "Выбор" "1")
+            fi
+
+            case "$move_choice" in
+                1) router_move="no"; break ;;
+                2) router_move="yes"; break ;;
+                0)
+                    [ "$was_logging" -eq 1 ] && enable_logging
+                    return 0
+                    ;;
+                *) echo "Введите 1 или 2." ;;
+            esac
+        done
+    fi
+
     if [ "$dev_type" = "phone" ]; then
         echo "=== 3. Телефон ==="
         hostname=$(ask "Имя телефона (для файла)" "phone")
@@ -1386,22 +1421,50 @@ elif isinstance(data, str):
         echo
         echo "Важно: --netfilter-mode=off и --reset на Windows не нужны."
     else
-        cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false --netfilter-mode=off --reset"
+        if [ "$router_move" = "yes" ]; then
+            cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false --netfilter-mode=off --force-reauth --accept-risk=lose-ssh"
+        else
+            cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false --netfilter-mode=off --reset"
+        fi
 
         echo "Ключ: $key"
         echo
         echo "=== 4. Команда для роутера ==="
-        echo "Выполнить на роутере под root:"
-        echo
-        echo "$cmd"
-        echo
-        echo "Флаги:"
-        echo "  --login-server    адрес Headscale"
-        echo "  --authkey         ключ для подключения"
-        echo "  --hostname        имя роутера в сети"
-        echo "  --accept-dns      не перетирать DNS роутера"
-        echo "  --netfilter-mode  не ставить firewall-правила Tailscale"
-        echo "  --reset           сбросить старое состояние клиента"
+        if [ "$router_move" = "yes" ]; then
+            echo "Роутер уже подключён к другому Tailscale или Headscale."
+            echo "Выполнить на роутере под root:"
+            echo
+            echo "$cmd"
+            echo
+            echo "Флаги:"
+            echo "  --login-server      адрес Headscale"
+            echo "  --authkey           ключ для подключения"
+            echo "  --hostname          имя роутера в сети"
+            echo "  --accept-dns        не перетирать DNS роутера"
+            echo "  --netfilter-mode    не ставить firewall-правила Tailscale"
+            echo "  --force-reauth      перелогиниться на новый сервер"
+            echo "  --accept-risk=lose-ssh"
+            echo "                      подтвердить обрыв SSH через Tailscale"
+            echo
+            echo "SSH поверх старого Tailscale оборвётся, IP изменится."
+            echo "Если доступ только через Tailscale, запусти в фоне:"
+            echo
+            echo "  nohup sh -c 'sleep 5; $cmd' >/tmp/tailscale-switch.log 2>&1 &"
+            echo
+            echo "После переключения проверь: headscale nodes list"
+        else
+            echo "Выполнить на роутере под root:"
+            echo
+            echo "$cmd"
+            echo
+            echo "Флаги:"
+            echo "  --login-server    адрес Headscale"
+            echo "  --authkey         ключ для подключения"
+            echo "  --hostname        имя роутера в сети"
+            echo "  --accept-dns      не перетирать DNS роутера"
+            echo "  --netfilter-mode  не ставить firewall-правила Tailscale"
+            echo "  --reset           сбросить старое состояние клиента"
+        fi
         echo
         echo "С ключом --authkey Tailscale ничего не печатает."
         echo "Проверка: tailscale status"
@@ -1436,7 +1499,11 @@ elif isinstance(data, str):
         {
             echo "Headscale: $login"
             echo "Группа:   $group (ID $user_id)"
-            echo "Тип:      роутер"
+            if [ "$router_move" = "yes" ]; then
+                echo "Тип:      роутер (переезд с другого Tailscale/Headscale)"
+            else
+                echo "Тип:      роутер (новый)"
+            fi
             echo "Клиент:   $hostname"
             echo "Ключ:     $key"
             echo "Срок:     $expiration"
@@ -1444,6 +1511,14 @@ elif isinstance(data, str):
             echo "Команда на роутере:"
             echo "$cmd"
             echo
+            if [ "$router_move" = "yes" ]; then
+                echo "SSH поверх старого Tailscale оборвётся, IP изменится."
+                echo "Если доступ только через Tailscale:"
+                echo "  nohup sh -c 'sleep 5; $cmd' >/tmp/tailscale-switch.log 2>&1 &"
+                echo
+                echo "После переключения: headscale nodes list"
+                echo
+            fi
             echo "С ключом --authkey Tailscale ничего не печатает."
             echo "Проверка: tailscale status"
         } > "$file"

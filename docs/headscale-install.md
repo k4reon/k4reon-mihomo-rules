@@ -157,14 +157,23 @@ hs-install client-setup
 
 ### Роутер
 
-Скрипт спрашивает:
+После выбора роутера скрипт спрашивает:
+
+```text
+Роутер уже подключён к другому Tailscale или Headscale?
+1) Нет, новый роутер
+2) Да, уже подключён
+0) Назад
+```
+
+Дальше:
 
 ```text
 Имя роутера (hostname) [router-1]:
 Срок ключа [87600h]:
 ```
 
-Создаёт переиспользуемый ключ и печатает команду:
+Для нового роутера печатается команда с `--reset`:
 
 ```sh
 tailscale up \
@@ -174,6 +183,31 @@ tailscale up \
   --accept-dns=false \
   --netfilter-mode=off \
   --reset
+```
+
+Для роутера, который уже подключён к другому Tailscale или
+Headscale, печатается команда с `--force-reauth`:
+
+```sh
+tailscale up \
+  --login-server=https://hs.example.com \
+  --authkey=КЛЮЧ \
+  --hostname=router-1 \
+  --accept-dns=false \
+  --netfilter-mode=off \
+  --force-reauth \
+  --accept-risk=lose-ssh
+```
+
+При переезде SSH поверх старого Tailscale оборвётся, а IP
+изменится. Если доступ только через Tailscale, скрипт
+предлагает запуск в фоне:
+
+```sh
+nohup sh -c '
+  sleep 5
+  tailscale up ... --force-reauth --accept-risk=lose-ssh
+' >/tmp/tailscale-switch.log 2>&1 &
 ```
 
 С ключом `--authkey` Tailscale не печатает сообщение об успехе
@@ -194,7 +228,10 @@ tailscale status
 --hostname        имя роутера в сети
 --accept-dns      не перетирать DNS роутера
 --netfilter-mode  не ставить firewall-правила Tailscale
---reset           сбросить старое состояние клиента
+--reset           сбросить старое состояние (новый роутер)
+--force-reauth     перелогиниться на новый сервер (переезд)
+--accept-risk=lose-ssh
+                   подтвердить обрыв SSH через Tailscale
 ```
 
 ### ПК
