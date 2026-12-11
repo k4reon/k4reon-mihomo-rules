@@ -1777,7 +1777,7 @@ schedule_menu() {
         case "$choice" in
             1)
                 while :; do
-                    time=$(tui_input "Время (МСК)" "03:00")
+                    tui_input time "Время (МСК)" "03:00"
                     validate_time "$time" && break
                     tui_message "Неверное время, нужно HH:MM"
                 done
@@ -1788,12 +1788,12 @@ schedule_menu() {
                 ;;
             2)
                 while :; do
-                    time=$(tui_input "Время (МСК)" "03:00")
+                    tui_input time "Время (МСК)" "03:00"
                     validate_time "$time" && break
                     tui_message "Неверное время, нужно HH:MM"
                 done
                 while :; do
-                    day=$(tui_input "День недели (0/7=Вс, 1=Пн ... 6=Сб)" "0")
+                    tui_input day "День недели (0/7=Вс, 1=Пн ... 6=Сб)" "0"
                     [[ "$day" =~ ^[0-7]$ ]] && break
                     tui_message "Неверный день"
                 done
@@ -1804,12 +1804,12 @@ schedule_menu() {
                 ;;
             3)
                 while :; do
-                    time=$(tui_input "Время (МСК)" "03:00")
+                    tui_input time "Время (МСК)" "03:00"
                     validate_time "$time" && break
                     tui_message "Неверное время, нужно HH:MM"
                 done
                 while :; do
-                    day=$(tui_input "День месяца (1-31, лучше 1-28)" "1")
+                    tui_input day "День месяца (1-31, лучше 1-28)" "1"
                     [[ "$day" =~ ^([1-9]|[12][0-9]|3[01])$ ]] && break
                     tui_message "Неверный день"
                 done
