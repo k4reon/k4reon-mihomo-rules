@@ -163,15 +163,26 @@ tailscale up \
 Ключ и команда сохраняются в:
 
 ```text
-/root/headscale-client-<hostname>.txt
+/root/headscale-client-<hostname>-<дата>.txt
 ```
 
 с правами `600`. Ключ не пишется в общий лог установщика.
+Файлы хранятся 30 дней, старые удаляются автоматически.
+Срок задаётся в `/etc/headscale-install.conf`:
+
+```text
+CLIENT_RETENTION_DAYS="30"
+```
+
+`0` — хранить бессрочно.
+
+Очистка старых файлов выполняется при запуске меню, `status`,
+`client-info` или `client-setup`.
 
 ## Показать клиентов
 
 Если окно создания клиента закрылось, ключ и команда не потерялись:
-они сохранены в `/root/headscale-client-<hostname>.txt`.
+они сохранены в `/root/headscale-client-<hostname>-<дата>.txt`.
 
 Посмотреть заново:
 
@@ -188,7 +199,7 @@ hs-install client-info
 
 ## Памятка команд
 
-Пункт `8) Памятка по командам` или:
+Пункт `9) Памятка по командам` или:
 
 ```sh
 hs-install commands

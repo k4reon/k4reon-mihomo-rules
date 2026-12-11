@@ -34,6 +34,7 @@ INSTALL_IP=""
 INSTALL_URL=""
 INSTALL_VERSION=""
 HEADPLANE_INSTALLED=0
+CLIENT_RETENTION_DAYS=30
 
 ASSUME_YES=0
 CERT_EMAIL=""
@@ -242,6 +243,7 @@ INSTALL_IP="$INSTALL_IP"
 INSTALL_URL="$INSTALL_URL"
 INSTALL_VERSION="$INSTALL_VERSION"
 HEADPLANE_INSTALLED="$HEADPLANE_INSTALLED"
+CLIENT_RETENTION_DAYS="$CLIENT_RETENTION_DAYS"
 EOF
     chmod 600 "$STATE_FILE"
 }
@@ -988,6 +990,13 @@ cmd_upgrade() {
     cmd_status
 }
 
+prune_client_files() {
+    local days="${CLIENT_RETENTION_DAYS:-30}"
+    [[ "$days" =~ ^[0-9]+$ ]] || return 0
+    [ "$days" -gt 0 ] || return 0
+    find /root -maxdepth 1 -type f -name 'headscale-client-*.txt' -mtime +"$days" -delete 2>/dev/null || true
+}
+
 client_setup() {
     is_root || die "run as root"
 
@@ -999,8 +1008,9 @@ client_setup() {
     local was_logging="$LOGGING_ENABLED"
     disable_logging
     [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
+    prune_client_files
 
-    local login group hostname expiration user_id raw key cmd file safe_host
+    local login group hostname expiration user_id raw key cmd file safe_host ts
     if [ -n "$INSTALL_URL" ]; then
         login="$INSTALL_URL"
     else
@@ -1110,7 +1120,8 @@ elif isinstance(data, str):
     echo "  --reset           сбросить старое состояние клиента"
 
     safe_host=$(printf '%s' "$hostname" | tr -c 'A-Za-z0-9._-' '_')
-    file="/root/headscale-client-${safe_host}.txt"
+    ts=$(date '+%Y-%m-%d_%H-%M-%S')
+    file="/root/headscale-client-${safe_host}-${ts}.txt"
     cat > "$file" <<EOF
 Headscale: $login
 Группа:   $group (ID $user_id)
@@ -1142,6 +1153,7 @@ client_info() {
     local was_logging="$LOGGING_ENABLED"
     disable_logging
     [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
+    prune_client_files
 
     local files=() f choice i
     shopt -s nullglob
@@ -1372,6 +1384,7 @@ cmd_headplane_info() {
 
 cmd_status() {
     is_root || die "run as root"
+    prune_client_files
     echo "========================================"
     echo " Headscale"
     echo "========================================"
@@ -1978,6 +1991,7 @@ main_menu() {
 
     local choice install_style
     while :; do
+        prune_client_files
         tui_clear
         tui_draw_status
 
@@ -2054,6 +2068,7 @@ main_menu_plain() {
     enable_logging
 
     while :; do
+        prune_client_files
         echo
         echo "========================================"
         echo " Headscale Installer"
