@@ -26,6 +26,7 @@ BACKUP_CONFIG="/etc/headscale-backup.conf"
 BACKUP_DIR="/root/backups/headscale"
 INSTALLER_PATH="/usr/local/sbin/headscale-install"
 INSTALLER_SHORT="/usr/local/sbin/hs-install"
+HEADSCALE_CLI="/usr/local/bin/headscale"
 
 INSTALL_MODE=""
 INSTALL_DOMAIN=""
@@ -100,7 +101,7 @@ ask() {
         printf '%s' "$default"
         return 0
     fi
-    read -r -p "$prompt [$default]: " answer
+    read -r -p "$prompt [$default]: " answer || answer=""
     printf '%s' "${answer:-$default}"
 }
 
@@ -109,7 +110,7 @@ confirm() {
     if [ "$ASSUME_YES" -eq 1 ]; then
         return 0
     fi
-    read -r -p "$prompt [$default]: " answer
+    read -r -p "$prompt [$default]: " answer || answer=""
     case "${answer:-$default}" in
         y|Y|yes|да|Да) return 0 ;;
         *) return 1 ;;
@@ -125,6 +126,8 @@ Usage:
   headscale-install upgrade [--version V] upgrade one minor version
   headscale-install headplane             install / update Headplane
   headscale-install headplane-info        show Headplane URL, login and password
+  headscale-install client-setup          create user, preauthkey and router command
+  headscale-install commands              show server command cheat sheet
   headscale-install backup-tool           install headscale-backup
   headscale-install status                show installed state
   headscale-install uninstall [--containers|--all|--purge]
@@ -214,6 +217,20 @@ docker_ready() {
     command -v docker >/dev/null 2>&1 || die "docker не установлен"
     systemctl enable --now docker >/dev/null 2>&1 || true
     docker info >/dev/null 2>&1 || die "docker не запущен"
+}
+
+create_headscale_cli() {
+    mkdir -p "$(dirname "$HEADSCALE_CLI")"
+    cat > "$HEADSCALE_CLI" <<'EOF'
+#!/bin/sh
+# k4reon headscale docker wrapper
+if [ -t 0 ] && [ -t 1 ]; then
+    exec docker exec -it headscale headscale "$@"
+else
+    exec docker exec -i headscale headscale "$@"
+fi
+EOF
+    chmod 755 "$HEADSCALE_CLI"
 }
 
 write_state() {
@@ -526,6 +543,7 @@ install_base() {
     chmod 644 "$CONFIG_DIR/config.yaml"
 
     start_headscale
+    create_headscale_cli
     write_state
 }
 
@@ -633,8 +651,18 @@ cmd_install() {
     log "установка завершена"
     cmd_status
     echo
-    echo "Подключение клиента:"
-    echo "  tailscale up --login-server $INSTALL_URL"
+
+    if [ "$ASSUME_YES" -eq 0 ]; then
+        if confirm "Создать группу и ключ для клиента?" "Y"; then
+            client_setup || true
+        fi
+    else
+        echo "Создать группу и ключ: hs-install client-setup"
+    fi
+
+    echo
+    echo "Памятка команд: hs-install commands"
+    echo "Базовое подключение: tailscale up --login-server=$INSTALL_URL"
 }
 
 create_api_key() {
@@ -959,6 +987,261 @@ cmd_upgrade() {
     cmd_status
 }
 
+client_setup() {
+    is_root || die "run as root"
+
+    if [ "$(docker inspect -f '{{.State.Running}}' headscale 2>/dev/null || echo false)" != "true" ]; then
+        echo "Headscale не запущен. Сначала установи или запусти его."
+        return 1
+    fi
+
+    local was_logging="$LOGGING_ENABLED"
+    disable_logging
+    [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
+
+    local login group hostname expiration user_id raw key cmd file safe_host
+    if [ -n "$INSTALL_URL" ]; then
+        login="$INSTALL_URL"
+    else
+        login=$(grep -E '^server_url:' "$CONFIG_DIR/config.yaml" 2>/dev/null | head -n1 \
+            | sed -E 's/^server_url:[[:space:]]*"?([^"]*)"?.*/\1/')
+    fi
+    [ -n "$login" ] || login="https://<домен>"
+
+    echo "=== 1. Группа (user) ==="
+    echo "Headscale хранит узлы в группах (users). Все роутеры можно положить в одну группу."
+    group=$(ask "Имя группы" "routers")
+    case "$group" in
+        ""|*[!A-Za-z0-9._-]*)
+            echo "Неверное имя группы."
+            [ "$was_logging" -eq 1 ] && enable_logging
+            return 1
+            ;;
+    esac
+
+    user_id=$(docker exec headscale headscale users list -o json 2>/dev/null | python3 -c '
+import json, sys
+name = sys.argv[1]
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for user in data or []:
+    if user.get("name") == name:
+        print(user.get("id", ""))
+        break
+' "$group" 2>/dev/null || true)
+
+    if [ -z "$user_id" ]; then
+        docker exec headscale headscale users create "$group" >/dev/null 2>&1 || true
+        user_id=$(docker exec headscale headscale users list -o json 2>/dev/null | python3 -c '
+import json, sys
+name = sys.argv[1]
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for user in data or []:
+    if user.get("name") == name:
+        print(user.get("id", ""))
+        break
+' "$group" 2>/dev/null || true)
+    fi
+
+    if [ -z "$user_id" ]; then
+        echo "Не удалось создать группу $group."
+        [ "$was_logging" -eq 1 ] && enable_logging
+        return 1
+    fi
+    echo "Группа: $group (ID $user_id)"
+    echo
+
+    echo "=== 2. Ключ для клиента ==="
+    echo "Ключ нужен для первичного подключения роутера к Headscale."
+    hostname=$(ask "Имя роутера (hostname)" "router-1")
+    case "$hostname" in
+        ""|*[!A-Za-z0-9.-]*)
+            echo "Неверное имя роутера."
+            [ "$was_logging" -eq 1 ] && enable_logging
+            return 1
+            ;;
+    esac
+    expiration=$(ask "Срок ключа" "87600h")
+
+    raw=$(docker exec headscale headscale preauthkeys create \
+        --user "$user_id" --reusable --expiration "$expiration" -o json 2>/dev/null || true)
+    key=$(printf '%s' "$raw" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+if isinstance(data, dict):
+    print(data.get("key", ""))
+elif isinstance(data, str):
+    print(data)
+' 2>/dev/null || true)
+    if [ -z "$key" ]; then
+        key=$(printf '%s' "$raw" | grep -oE 'hskey-auth-[A-Za-z0-9_-]+|[A-Fa-f0-9]{40,}' | head -n1 || true)
+    fi
+
+    if [ -z "$key" ]; then
+        echo "Не удалось создать ключ."
+        [ "$was_logging" -eq 1 ] && enable_logging
+        return 1
+    fi
+
+    cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false --netfilter-mode=off --reset"
+
+    echo "Ключ: $key"
+    echo
+    echo "=== 3. Команда для роутера ==="
+    echo "Выполнить на роутере под root:"
+    echo
+    echo "$cmd"
+    echo
+    echo "Флаги:"
+    echo "  --login-server    адрес Headscale"
+    echo "  --authkey         ключ для подключения"
+    echo "  --hostname        имя роутера в сети"
+    echo "  --accept-dns      не перетирать DNS роутера"
+    echo "  --netfilter-mode  не ставить firewall-правила Tailscale"
+    echo "  --reset           сбросить старое состояние клиента"
+
+    safe_host=$(printf '%s' "$hostname" | tr -c 'A-Za-z0-9._-' '_')
+    file="/root/headscale-client-${safe_host}.txt"
+    cat > "$file" <<EOF
+Headscale: $login
+Группа:   $group (ID $user_id)
+Клиент:   $hostname
+Ключ:     $key
+Срок:     $expiration
+
+Команда на роутере:
+$cmd
+EOF
+    chmod 600 "$file"
+    echo
+    echo "Сохранено: $file"
+
+    case "$login" in
+        http://*)
+            echo "Внимание: IP-режим работает без HTTPS. Часть клиентов может его не принять."
+            ;;
+    esac
+
+    [ "$was_logging" -eq 1 ] && enable_logging
+    return 0
+}
+
+print_commands_help() {
+    is_root || die "run as root"
+
+    local was_logging="$LOGGING_ENABLED"
+    disable_logging
+    [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
+
+    local memo="/root/headscale-commands.txt"
+    cat > "$memo" <<'EOF'
+ПАМЯТКА: КОМАНДЫ HEADSCALE НА СЕРВЕРЕ
+=====================================
+
+В Docker-установке команды выполняются через обёртку:
+  headscale nodes list
+
+Установщик создаёт /usr/local/bin/headscale, которая выполняет:
+  docker exec -it headscale headscale ...
+
+Если обёртки нет:
+  docker exec -it headscale headscale nodes list
+
+ID устройства и группы смотри в:
+  headscale nodes list
+  headscale users list
+
+УСТРОЙСТВА
+  headscale nodes list
+      Список устройств: ID, имя, IP, online, последняя активность.
+
+  headscale nodes list -o json
+      То же в JSON — удобно для скриптов.
+
+  headscale nodes rename НОВОЕ_ИМЯ -i ID
+      Переименовать устройство.
+
+  headscale nodes delete -i ID
+      Удалить устройство из Headscale.
+
+  headscale nodes expire -i ID
+      Разлогинить устройство, потребуется повторная авторизация.
+
+  headscale nodes expire -i ID -d
+      Отключить истечение ключа (устройство никогда не истекает).
+
+  headscale nodes list-routes
+      Показать маршруты, которые анонсируют устройства.
+
+  headscale nodes approve-routes -i ID -r 192.168.1.0/24
+      Одобрить маршрут для устройства.
+
+ГРУППЫ (users)
+  headscale users list
+      Список групп.
+
+  headscale users create routers
+      Создать группу routers.
+
+  headscale users destroy --name routers
+      Удалить группу. Осторожно: вместе с ней удалятся её ключи.
+
+КЛЮЧИ ДЛЯ КЛИЕНТОВ
+  headscale preauthkeys create --user ID --reusable --expiration 87600h
+      Создать переиспользуемый ключ на 10 лет для группы ID.
+
+  headscale preauthkeys list
+      Список ключей.
+
+  headscale preauthkeys expire --id ID
+      Просрочить ключ.
+
+  headscale preauthkeys delete --id ID
+      Удалить ключ.
+
+API-КЛЮЧИ (Headplane, скрипты)
+  headscale apikeys create --expiration 999d
+      Создать API-ключ. Показывается только один раз.
+
+  headscale apikeys list
+      Список API-ключей.
+
+ПРОЧЕЕ
+  headscale version
+      Версия Headscale.
+
+  headscale nodes list -o json | jq .
+      Просмотр списка устройств через jq.
+
+ПОДКЛЮЧЕНИЕ РОУТЕРА
+  tailscale up \
+    --login-server=https://ДОМЕН \
+    --authkey=КЛЮЧ \
+    --hostname=ИМЯ \
+    --accept-dns=false \
+    --netfilter-mode=off \
+    --reset
+
+ПРИМЕЧАНИЕ
+  Для команд, которые спрашивают подтверждение, можно добавить --force.
+EOF
+    chmod 600 "$memo"
+    cat "$memo"
+    echo
+    echo "Файл: $memo"
+
+    [ "$was_logging" -eq 1 ] && enable_logging
+    return 0
+}
+
 cmd_headplane_info() {
     is_root || die "run as root"
 
@@ -1079,6 +1362,8 @@ uninstall_everything() {
     echo "  $HEADPLANE_DIR и $HEADPLANE_DATA"
     echo "  $STATE_FILE"
     echo "  /root/headplane-credentials.txt"
+    echo "  /root/headscale-client-*.txt и памятка команд"
+    echo "  /usr/local/bin/headscale (обёртка CLI)"
     echo "  backup-скрипт, конфиг, таймер и сервис"
     echo "  сертификат ${INSTALL_DOMAIN:-<домен>}"
     echo "  логи установщика и бэкапа"
@@ -1112,6 +1397,8 @@ uninstall_everything() {
     rm -rf "$CONFIG_DIR" "$DATA_DIR" "$HEADPLANE_DIR" "$HEADPLANE_DATA" "$WEBROOT"
     rm -f "$STATE_FILE"
     rm -f /root/headplane-credentials.txt
+    rm -f /root/headscale-client-*.txt /root/headscale-commands.txt
+    rm -f "$HEADSCALE_CLI"
     rm -f "$BACKUP_TOOL" "$SHORT_BACKUP" "$BACKUP_CONFIG"
     rm -f /etc/headscale-backup.telegram
     rm -f /var/log/headscale-install.log /var/log/headscale-backup.log
@@ -1629,8 +1916,10 @@ main_menu() {
         tui_menu_add 5 "Показать доступ к Headplane"
         tui_menu_add 6 "Установить backup-скрипт"
         tui_menu_gap
-        tui_menu_add 7 "Статус"
-        tui_menu_add 8 "Удалить установку" danger
+        tui_menu_add 7 "Создать клиента (группа + ключ)"
+        tui_menu_add 8 "Памятка по командам"
+        tui_menu_add 9 "Статус"
+        tui_menu_add 10 "Удалить установку" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: hs-install доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
@@ -1648,8 +1937,20 @@ main_menu() {
                 continue
                 ;;
             6) cmd_backup_tool ;;
-            7) cmd_status ;;
+            7)
+                disable_logging
+                client_setup
+                tui_pause
+                continue
+                ;;
             8)
+                disable_logging
+                print_commands_help
+                tui_pause
+                continue
+                ;;
+            9) cmd_status ;;
+            10)
                 disable_logging
                 cmd_uninstall
                 continue
@@ -1688,8 +1989,10 @@ main_menu_plain() {
         echo "  4) Установить Headplane"
         echo "  5) Показать доступ к Headplane"
         echo "  6) Установить backup-скрипт"
-        echo "  7) Статус"
-        echo "  8) Удалить контейнеры"
+        echo "  7) Создать клиента (группа + ключ)"
+        echo "  8) Памятка по командам"
+        echo "  9) Статус"
+        echo "  10) Удалить установку"
         echo "  0) Выход"
         read -r -p "Выбор: " choice
         case "$choice" in
@@ -1699,10 +2002,12 @@ main_menu_plain() {
             4) cmd_headplane ;;
             5) cmd_headplane_info ;;
             6) cmd_backup_tool ;;
-            7) cmd_status ;;
-            8) cmd_uninstall ;;
+            7) client_setup ;;
+            8) print_commands_help ;;
+            9) cmd_status ;;
+            10) cmd_uninstall ;;
             0) exit 0 ;;
-            *) echo "Введите 1–8 или 0." ;;
+            *) echo "Введите 1–10 или 0." ;;
         esac
     done
 }
@@ -1730,6 +2035,13 @@ case "${1:-}" in
     headplane-info)
         install_self
         cmd_headplane_info
+        ;;
+    client-setup)
+        install_self
+        client_setup
+        ;;
+    commands)
+        print_commands_help
         ;;
     backup-tool)
         install_self

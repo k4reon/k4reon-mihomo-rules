@@ -72,8 +72,10 @@ wget -4 -qO /tmp/headscale-install.sh \
     5. Показать доступ к Headplane
     6. Установить backup-скрипт
 
-    7. Статус
-    8. Удалить установку
+    7. Создать клиента (группа + ключ)
+    8. Памятка по командам
+    9. Статус
+    10. Удалить установку
     0. Выход
 
    ↑/↓ или номер пункта · Enter — выбрать
@@ -114,9 +116,148 @@ hs-install headplane-info
 Пароль хранится в `/root/headplane-credentials.txt` с правами `600`.
 При показе через меню он не пишется в лог установщика.
 
+## Создание клиента
+
+После установки скрипт предлагает сразу создать группу и ключ
+для первого роутера. То же самое можно сделать позже:
+
+```sh
+hs-install client-setup
+```
+
+или пункт `7) Создать клиента (группа + ключ)`.
+
+Скрипт спрашивает:
+
+```text
+Имя группы (user) [routers]:
+Имя роутера (hostname) [router-1]:
+Срок ключа [87600h]:
+```
+
+Создаёт группу (в Headscale — `user`), переиспользуемый ключ и
+печатает готовую команду:
+
+```sh
+tailscale up \
+  --login-server=https://hs.example.com \
+  --authkey=КЛЮЧ \
+  --hostname=router-1 \
+  --accept-dns=false \
+  --netfilter-mode=off \
+  --reset
+```
+
+Пояснение флагов:
+
+```text
+--login-server    адрес Headscale
+--authkey         ключ для подключения
+--hostname        имя роутера в сети
+--accept-dns      не перетирать DNS роутера
+--netfilter-mode  не ставить firewall-правила Tailscale
+--reset           сбросить старое состояние клиента
+```
+
+Ключ и команда сохраняются в:
+
+```text
+/root/headscale-client-<hostname>.txt
+```
+
+с правами `600`. Ключ не пишется в общий лог установщика.
+
+## Памятка команд
+
+Пункт `8) Памятка по командам` или:
+
+```sh
+hs-install commands
+```
+
+Показывает шпаргалку и сохраняет её в:
+
+```text
+/root/headscale-commands.txt
+```
+
+В Docker-установке создаётся обёртка:
+
+```text
+/usr/local/bin/headscale
+```
+
+Она выполняет `docker exec -it headscale headscale ...`, поэтому
+команды можно писать как на обычной установке:
+
+```sh
+headscale nodes list
+```
+
+Если обёртки нет:
+
+```sh
+docker exec -it headscale headscale nodes list
+```
+
+Основные команды:
+
+```sh
+headscale nodes list
+# список устройств: ID, имя, IP, online, last seen
+
+headscale nodes list -o json
+# то же в JSON для скриптов
+
+headscale nodes rename НОВОЕ_ИМЯ -i ID
+# переименовать устройство
+
+headscale nodes delete -i ID
+# удалить устройство
+
+headscale nodes expire -i ID
+# разлогинить, потребуется повторная авторизация
+
+headscale nodes expire -i ID -d
+# отключить истечение ключа устройства
+
+headscale nodes list-routes
+# показать маршруты устройств
+
+headscale nodes approve-routes -i ID -r 192.168.1.0/24
+# одобрить маршрут
+
+headscale users list
+# список групп (users)
+
+headscale users create routers
+# создать группу
+
+headscale users destroy --name routers
+# удалить группу и её ключи
+
+headscale preauthkeys create --user ID --reusable --expiration 87600h
+# создать ключ для клиента
+
+headscale preauthkeys list
+# список ключей
+
+headscale preauthkeys expire --id ID
+headscale preauthkeys delete --id ID
+
+headscale apikeys create --expiration 999d
+# API-ключ для Headplane/скриптов, показывается один раз
+
+headscale apikeys list
+headscale version
+```
+
+ID устройства и группы берутся из `nodes list` / `users list`.
+Для команд с подтверждением можно добавить `--force`.
+
 ## Удаление
 
-Пункт `8) Удалить установку` открывает меню:
+Пункт `10) Удалить установку` открывает меню:
 
 ```text
 1) Удалить всё полностью (включая бэкапы)
@@ -134,6 +275,8 @@ nginx-сайт и basic auth
 /etc/headplane и /var/lib/headplane
 /etc/headscale-install.conf
 /root/headplane-credentials.txt
+/root/headscale-client-*.txt и памятка команд
+/usr/local/bin/headscale (обёртка CLI)
 backup-скрипт, конфиг, таймер и сервис
 сертификат Let's Encrypt
 логи установщика и бэкапа
