@@ -1115,6 +1115,7 @@ client_setup() {
             tui_menu_add 1 "Создать новую группу"
             if [ "${#groups[@]}" -gt 0 ]; then
                 tui_menu_add 2 "Добавить в существующую"
+                tui_menu_add 3 "Удалить группу"
             fi
             tui_menu_add 0 "Назад"
             tui_menu_footer "Группа (user) — владелец устройств"
@@ -1123,6 +1124,7 @@ client_setup() {
             echo "  1) Создать новую группу"
             if [ "${#groups[@]}" -gt 0 ]; then
                 echo "  2) Добавить в существующую"
+                echo "  3) Удалить группу"
             fi
             echo "  0) Назад"
             choice=$(ask "Выбор" "1")
@@ -1198,12 +1200,18 @@ client_setup() {
                 fi
                 echo "Не удалось выбрать группу."
                 ;;
+            3)
+                group_delete
+                [ "$TUI_ACTIVE" -eq 1 ] && tui_pause
+                mapfile -t groups < <(headscale_users_tsv)
+                continue
+                ;;
             0)
                 [ "$was_logging" -eq 1 ] && enable_logging
                 return 0
                 ;;
             *)
-                echo "Введите 1, 2 или 0."
+                echo "Введите 1, 2, 3 или 0."
                 ;;
         esac
     done
@@ -2675,9 +2683,8 @@ main_menu() {
         tui_menu_gap
         tui_menu_add 7 "Создать клиента (группа + ключ)"
         tui_menu_add 8 "Показать клиентов (ключи и команды)"
-        tui_menu_add 9 "Удалить группу (user)"
-        tui_menu_add 10 "Памятка по командам"
-        tui_menu_add 11 "Удалить установку" danger
+        tui_menu_add 9 "Памятка по командам"
+        tui_menu_add 10 "Удалить установку" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: hs-install доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
@@ -2709,17 +2716,11 @@ main_menu() {
                 ;;
             9)
                 disable_logging
-                group_delete
-                tui_pause
-                continue
-                ;;
-            10)
-                disable_logging
                 print_commands_help
                 tui_pause
                 continue
                 ;;
-            11)
+            10)
                 disable_logging
                 cmd_uninstall
                 continue
@@ -2762,9 +2763,8 @@ main_menu_plain() {
         echo "  6) Установить backup-скрипт"
         echo "  7) Создать клиента (группа + ключ)"
         echo "  8) Показать клиентов (ключи и команды)"
-        echo "  9) Удалить группу (user)"
-        echo "  10) Памятка по командам"
-        echo "  11) Удалить установку"
+        echo "  9) Памятка по командам"
+        echo "  10) Удалить установку"
         echo "  0) Выход"
         read -r -p "Выбор: " choice
         case "$choice" in
@@ -2776,11 +2776,10 @@ main_menu_plain() {
             6) cmd_backup_tool ;;
             7) client_setup ;;
             8) client_info ;;
-            9) group_delete ;;
-            10) print_commands_help ;;
-            11) cmd_uninstall ;;
+            9) print_commands_help ;;
+            10) cmd_uninstall ;;
             0) exit 0 ;;
-            *) echo "Введите 1–11 или 0." ;;
+            *) echo "Введите 1–10 или 0." ;;
         esac
     done
 }
