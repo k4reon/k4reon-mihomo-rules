@@ -1753,10 +1753,22 @@ API-КЛЮЧИ (Headplane, скрипты)
   С --authkey Tailscale ничего не печатает.
   Проверка: tailscale status
 
+  СМЕНА HOSTNAME
+    Hostname меняется только на самом устройстве:
+      tailscale set --hostname=НОВОЕ_ИМЯ
+    На старых клиентах:
+      tailscale up --hostname=НОВОЕ_ИМЯ
+    На Linux/OpenWrt выполнять под root.
+    Сервер Headscale Hostname изменить не может.
+
+  СМЕНА NAME
+    Name меняется только на сервере:
+      headscale nodes rename НОВОЕ_ИМЯ -i ID
+    Hostname, ID и IP при этом не меняются.
+
   Если узел уже был зарегистрирован, --hostname меняет только
-  Hostname, а Name остаётся старым. Переименовать:
-    headscale nodes rename НОВОЕ_ИМЯ -i ID
-  Или удалить узел и подключить заново.
+  Hostname, а Name остаётся старым. Чтобы совпадали оба имени,
+  выполни обе команды. Или удали узел и подключи заново.
 
 ПЕРЕЕЗД С ОФИЦИАЛЬНОГО TAILSCALE НА HEADSCALE
   1. Создай группу и ключ:
