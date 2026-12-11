@@ -2536,8 +2536,7 @@ main_menu() {
         tui_menu_add 7 "Создать клиента (группа + ключ)"
         tui_menu_add 8 "Показать клиентов (ключи и команды)"
         tui_menu_add 9 "Памятка по командам"
-        tui_menu_add 10 "Статус"
-        tui_menu_add 11 "Удалить установку" danger
+        tui_menu_add 10 "Удалить установку" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: hs-install доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md"
@@ -2573,8 +2572,7 @@ main_menu() {
                 tui_pause
                 continue
                 ;;
-            10) cmd_status ;;
-            11)
+            10)
                 disable_logging
                 cmd_uninstall
                 continue
@@ -2618,8 +2616,7 @@ main_menu_plain() {
         echo "  7) Создать клиента (группа + ключ)"
         echo "  8) Показать клиентов (ключи и команды)"
         echo "  9) Памятка по командам"
-        echo "  10) Статус"
-        echo "  11) Удалить установку"
+        echo "  10) Удалить установку"
         echo "  0) Выход"
         read -r -p "Выбор: " choice
         case "$choice" in
@@ -2632,10 +2629,9 @@ main_menu_plain() {
             7) client_setup ;;
             8) client_info ;;
             9) print_commands_help ;;
-            10) cmd_status ;;
-            11) cmd_uninstall ;;
+            10) cmd_uninstall ;;
             0) exit 0 ;;
-            *) echo "Введите 1–11 или 0." ;;
+            *) echo "Введите 1–10 или 0." ;;
         esac
     done
 }
