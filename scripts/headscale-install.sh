@@ -1583,6 +1583,22 @@ for n in nodes:
 ' "$uid" 2>/dev/null || true
 }
 
+headscale_user_node_ids() {
+    local uid="$1"
+    docker exec headscale headscale nodes list -o json 2>/dev/null | python3 -c '
+import json, sys
+uid = int(sys.argv[1])
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = []
+nodes = data if isinstance(data, list) else (data or {}).get("nodes", [])
+ids = [str(n.get("id")) for n in nodes
+       if (n.get("user") or {}).get("id") == uid and n.get("id") is not None]
+print(" ".join(ids))
+' "$uid" 2>/dev/null || true
+}
+
 group_delete() {
     is_root || die "run as root"
 
@@ -1596,7 +1612,7 @@ group_delete() {
     [ "$TUI_ACTIVE" -eq 1 ] && tui_clear
     prune_client_files
 
-    local groups=() line uid uname choice i nodes_count
+    local groups=() line uid uname choice i nodes_count typed typed_name nid ids failed
     mapfile -t groups < <(headscale_users_tsv)
     if [ "${#groups[@]}" -eq 0 ]; then
         echo "Групп нет."
@@ -1658,21 +1674,55 @@ group_delete() {
     echo "Узлов:  $nodes_count"
     echo
 
+    typed=0
     if [ "$nodes_count" -gt 0 ] 2>/dev/null; then
-        echo "Headscale не удалит группу, пока в ней есть узлы."
-        echo "Сначала удали узлы:"
+        echo "В группе есть узлы. Headscale не удалит её, пока они есть."
+        echo "Можно удалить группу вместе со всеми узлами."
+        echo "Узлы и их ключи будут удалены безвозвратно:"
         echo
         headscale_user_nodes "$uid"
         echo
-        echo "  headscale nodes delete -i ID"
-        [ "$was_logging" -eq 1 ] && enable_logging
-        return 1
+        echo "Введи имя группы для подтверждения:"
+        typed_name=$(ask "Имя группы" "")
+        if [ "$ASSUME_YES" -ne 1 ] && [ "$typed_name" != "$uname" ]; then
+            echo "Отменено."
+            [ "$was_logging" -eq 1 ] && enable_logging
+            return 0
+        fi
+        typed=1
+
+        ids=$(headscale_user_node_ids "$uid")
+        if [ -z "$ids" ]; then
+            echo "Не удалось получить список узлов."
+            [ "$was_logging" -eq 1 ] && enable_logging
+            return 1
+        fi
+
+        failed=0
+        for nid in $ids; do
+            echo "Удаляю узел ID $nid..."
+            if docker exec headscale headscale nodes delete -i "$nid" --force >/dev/null 2>&1; then
+                echo "  удалён"
+            else
+                echo "  ошибка"
+                failed=1
+            fi
+        done
+
+        if [ "$failed" -ne 0 ]; then
+            echo "Не все узлы удалены. Группа оставлена."
+            [ "$was_logging" -eq 1 ] && enable_logging
+            return 1
+        fi
+        echo
     fi
 
-    echo "Удаление группы необратимо."
-    if ! confirm "Удалить группу $uname?" "N"; then
-        [ "$was_logging" -eq 1 ] && enable_logging
-        return 0
+    if [ "$typed" -eq 0 ]; then
+        echo "Удаление группы необратимо."
+        if ! confirm "Удалить группу $uname?" "N"; then
+            [ "$was_logging" -eq 1 ] && enable_logging
+            return 0
+        fi
     fi
 
     if docker exec headscale headscale users destroy --identifier "$uid" --force >/dev/null 2>&1; then
