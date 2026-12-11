@@ -59,6 +59,7 @@ wget -4 -qO /tmp/headscale-install.sh \
 ├──────────────────────────────────────┤
 │  Режим        domain · 0.29.8        │
 │  Адрес        https://hs.example.com │
+│  Клиенты      12 · 9 online          │
 │  Контейнер    running                │
 │  nginx        active                 │
 │  Сертификат   до 09.03.2027          │
@@ -83,6 +84,9 @@ wget -4 -qO /tmp/headscale-install.sh \
    Быстрый запуск: hs-install доступен из любой точки системы
    Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/headscale-install.md
 ```
+
+Строка `Клиенты` показывает, сколько устройств зарегистрировано
+в Headscale и сколько из них сейчас online.
 
 Управление: стрелки, `j/k`, номер + `Enter`, `q`/`Esc`.
 Если TUI недоступен или выставлен `NO_TUI=1`, показывается
@@ -192,9 +196,15 @@ tailscale up \
 Срок ключа [87600h]:
 ```
 
-Печатает команду для PowerShell и CMD от администратора.
+Печатает команду для PowerShell или CMD от администратора.
 Флаги `--netfilter-mode` и `--reset` для Windows не
 используются:
+
+```sh
+tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
+```
+
+Если `tailscale` не найден в `PATH`, в PowerShell:
 
 ```powershell
 & "C:\Program Files\Tailscale\tailscale.exe" up `

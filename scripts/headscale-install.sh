@@ -1350,21 +1350,26 @@ elif isinstance(data, str):
         return 1
     fi
 
-    local cmd_win
+    local cmd_win cmd_cmd
     if [ "$dev_type" = "pc" ]; then
         cmd="tailscale up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
         cmd_win="& \"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
+        cmd_cmd="\"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
 
         echo "Ключ: $key"
         echo
         echo "=== 4. Команда для ПК ==="
-        echo "Выполнить в PowerShell от администратора:"
+        echo "Выполнить в PowerShell или CMD от администратора:"
         echo
+        echo "$cmd"
+        echo
+        echo "Если tailscale не найден в PATH:"
+        echo
+        echo "PowerShell:"
         echo "$cmd_win"
         echo
-        echo "Или в CMD от администратора:"
-        echo
-        echo "\"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
+        echo "CMD:"
+        echo "$cmd_cmd"
         echo
         echo "Флаги:"
         echo "  --login-server  адрес Headscale"
@@ -1407,11 +1412,12 @@ elif isinstance(data, str):
             echo "Ключ:     $key"
             echo "Срок:     $expiration"
             echo
-            echo "Команда в PowerShell от администратора:"
-            echo "$cmd_win"
+            echo "Команда в PowerShell или CMD от администратора:"
+            echo "$cmd"
             echo
-            echo "Команда в CMD от администратора:"
-            echo "\"C:\\Program Files\\Tailscale\\tailscale.exe\" up --login-server=${login} --authkey=${key} --hostname=${hostname} --accept-dns=false"
+            echo "Если tailscale не найден в PATH:"
+            echo "  PowerShell: $cmd_win"
+            echo "  CMD:        $cmd_cmd"
             echo
             echo "Если ПК уже подключён к другому tailnet, добавьте --force-reauth."
             echo "На Windows не используйте --netfilter-mode и --reset."
@@ -1775,6 +1781,7 @@ cmd_status() {
         echo " Режим:     $INSTALL_MODE"
         echo " Адрес:     $INSTALL_URL"
         echo " Версия:    $INSTALL_VERSION"
+        echo " Клиенты:   $(headscale_nodes_summary)"
     else
         echo " Статус:    не установлен"
         return 0
@@ -2307,8 +2314,29 @@ tui_pause() {
     read -r _ || true
 }
 
+headscale_nodes_summary() {
+    local raw
+    if [ "$(docker inspect -f '{{.State.Running}}' headscale 2>/dev/null || echo false)" != "true" ]; then
+        printf '%s' "—"
+        return 0
+    fi
+
+    raw=$(docker exec headscale headscale nodes list -o json 2>/dev/null || true)
+    printf '%s' "$raw" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    print("—")
+    sys.exit(0)
+nodes = data if isinstance(data, list) else (data or {}).get("nodes", [])
+online = sum(1 for n in nodes if n.get("online"))
+print(str(len(nodes)) + " · " + str(online) + " online")
+' 2>/dev/null || printf '%s' "—"
+}
+
 tui_draw_status() {
-    local title mode_val url_val cont_val nginx_val cert_val hp_val backup_val end
+    local title mode_val url_val clients_val cont_val nginx_val cert_val hp_val backup_val end
 
     title="${C_GREEN}${C_BOLD}HEADSCALE INSTALLER${C_RESET}  ${C_DIM}· v${SCRIPT_VERSION}${C_RESET}"
 
@@ -2320,6 +2348,11 @@ tui_draw_status() {
 
     mode_val="${C_BOLD}${INSTALL_MODE}${C_RESET} ${C_DIM}· ${INSTALL_VERSION:-—}${C_RESET}"
     url_val="${INSTALL_URL:-—}"
+
+    clients_val=$(headscale_nodes_summary)
+    if [ "$clients_val" = "—" ]; then
+        clients_val="${C_DIM}—${C_RESET}"
+    fi
 
     if [ "$(docker inspect -f '{{.State.Running}}' headscale 2>/dev/null || echo false)" = "true" ]; then
         cont_val="${C_GREEN}running${C_RESET}"
@@ -2360,6 +2393,7 @@ tui_draw_status() {
     tui_status_card "$title" \
         "Режим" "$mode_val" \
         "Адрес" "$url_val" \
+        "Клиенты" "$clients_val" \
         "Контейнер" "$cont_val" \
         "nginx" "$nginx_val" \
         "Сертификат" "$cert_val" \
@@ -2463,6 +2497,7 @@ main_menu_plain() {
             echo " Режим:     $INSTALL_MODE"
             echo " Адрес:     $INSTALL_URL"
             echo " Версия:    $INSTALL_VERSION"
+            echo " Клиенты:   $(headscale_nodes_summary)"
         else
             echo " Статус:    не установлен"
         fi
