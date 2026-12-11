@@ -174,12 +174,17 @@ tailscale up \
   --accept-dns=false \
   --netfilter-mode=off \
   --reset
-[ $? -eq 0 ] && echo "Подключение успешно"
 ```
 
-Скопировать нужно обе строки. После удачного подключения
-выводится строка `Подключение успешно`, и возвращается
-приглашение shell.
+С ключом `--authkey` Tailscale не печатает сообщение об успехе
+и просто возвращает приглашение shell. Проверить подключение:
+
+```sh
+tailscale status
+```
+
+Сообщение `Success.` Tailscale печатает только при интерактивном
+входе через браузер, без ключа.
 
 Пояснение флагов:
 
@@ -207,15 +212,19 @@ tailscale up \
 
 ```powershell
 tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
-if ($?) { Write-Host "Подключение успешно" }
 ```
 
-В CMD:
+То же самое в CMD.
 
-```bat
-tailscale up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
-if not errorlevel 1 echo Подключение успешно
+С ключом `--authkey` Tailscale не печатает сообщение об успехе
+и просто возвращает приглашение. Проверить подключение:
+
+```powershell
+tailscale status
 ```
+
+Сообщение `Success.` Tailscale печатает только при интерактивном
+входе через браузер, без ключа.
 
 Если `tailscale` не найден в `PATH`, в PowerShell:
 
@@ -225,19 +234,13 @@ if not errorlevel 1 echo Подключение успешно
   --authkey=КЛЮЧ `
   --hostname=computer `
   --accept-dns=false
-if ($?) { Write-Host "Подключение успешно" }
 ```
 
 В CMD:
 
 ```bat
 "C:\Program Files\Tailscale\tailscale.exe" up --login-server=https://hs.example.com --authkey=КЛЮЧ --hostname=computer --accept-dns=false
-if not errorlevel 1 echo Подключение успешно
 ```
-
-Скопировать нужно обе строки. После удачного подключения
-выводится строка `Подключение успешно`, и возвращается
-приглашение.
 
 Если ПК уже был подключён к другому tailnet, добавить
 `--force-reauth`.
