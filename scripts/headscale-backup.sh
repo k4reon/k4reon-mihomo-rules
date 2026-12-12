@@ -448,7 +448,7 @@ telegram_request() {
     printf 'url = "%s"\n' "$url" > "$cfg"
 
     for attempt in 1 2 3; do
-        code=$(curl -K "$cfg" -sS -m 60 -o "$resp" -w '%{http_code}' "$@" 2>/dev/null || echo 000)
+        code=$(curl -K "$cfg" -sS -m 60 --connect-timeout 10 -o "$resp" -w '%{http_code}' "$@" 2>/dev/null || echo 000)
         if [ "$code" = "200" ] && python3 - "$resp" <<'PY' 2>/dev/null
 import json
 import sys
