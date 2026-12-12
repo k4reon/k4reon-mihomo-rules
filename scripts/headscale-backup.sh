@@ -1459,9 +1459,32 @@ tui_input() {
 }
 
 tui_secret() {
-    local __var="$1" label="$2" value
-    printf '  %s%s%s\n  %s›%s ' "$C_BOLD" "$label" "$C_RESET" "$C_GREEN" "$C_RESET"
-    IFS= read -rs value || value=""
+    local __var="$1" label="$2" value="" ch
+    printf '  %s%s%s %s(ввод скрыт, символы заменяются на *%s)\n  %s›%s ' \
+        "$C_BOLD" "$label" "$C_RESET" "$C_DIM" "$C_RESET" "$C_GREEN" "$C_RESET"
+    while IFS= read -rsn1 ch; do
+        case "$ch" in
+            "")
+                break
+                ;;
+            $'\x7f'|$'\b')
+                if [ -n "$value" ]; then
+                    value="${value%?}"
+                    printf '\b \b'
+                fi
+                ;;
+            $'\x15')
+                while [ -n "$value" ]; do
+                    value="${value%?}"
+                    printf '\b \b'
+                done
+                ;;
+            *)
+                value+="$ch"
+                printf '*'
+                ;;
+        esac
+    done
     printf '\n'
     printf -v "$__var" '%s' "$value"
 }
@@ -1619,6 +1642,7 @@ telegram_configure() {
     TELEGRAM_ENABLED=1
     TELEGRAM_BOT_TOKEN="$token"
     TELEGRAM_CHAT_ID="$chat"
+    echo "Проверяю Telegram (может занять до минуты)..."
     if telegram_message "Headscale backup: setup test"; then
         write_telegram_config
         echo "Telegram настроен."
@@ -1891,6 +1915,7 @@ telegram_configure_tui() {
     TELEGRAM_CHAT_ID="$chat"
 
     enable_logging
+    echo "Проверяю Telegram (может занять до минуты)..."
     if telegram_message "Headscale backup: setup test"; then
         write_telegram_config
         disable_logging
