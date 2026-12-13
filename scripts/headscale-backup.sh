@@ -30,6 +30,7 @@ LOCK="/run/headscale-backup.lock"
 TELEGRAM_ENABLED=0
 TELEGRAM_BOT_TOKEN=""
 TELEGRAM_CHAT_ID=""
+TELEGRAM_LAST_CODE=""
 
 LOGGING_ENABLED=0
 SERVICE_STARTED=0
@@ -447,8 +448,10 @@ telegram_request() {
     chmod 600 "$cfg" "$resp"
     printf 'url = "%s"\n' "$url" > "$cfg"
 
+    TELEGRAM_LAST_CODE=""
     for attempt in 1 2 3; do
-        code=$(curl -K "$cfg" -sS -m 60 --connect-timeout 10 -o "$resp" -w '%{http_code}' "$@" 2>/dev/null || echo 000)
+        code=$(curl -4 -K "$cfg" -sS -m 60 --connect-timeout 10 -o "$resp" -w '%{http_code}' "$@" 2>/dev/null || echo 000)
+        TELEGRAM_LAST_CODE="$code"
         if [ "$code" = "200" ] && python3 - "$resp" <<'PY' 2>/dev/null
 import json
 import sys
@@ -1616,6 +1619,16 @@ EOF
     chmod 600 "$TELEGRAM_CONFIG"
 }
 
+telegram_fail_hint() {
+    if [ "${TELEGRAM_LAST_CODE:-}" = "000" ]; then
+        echo "Нет связи с api.telegram.org (HTTP 000)."
+        echo "Токен не проверен: проверь сеть, DNS или блокировку."
+        echo "Проверка: curl -4 -I https://api.telegram.org"
+    else
+        echo "Не прошло. Проверь токен и chat_id."
+    fi
+}
+
 telegram_configure() {
     local token chat old_enabled old_token old_chat
     old_enabled="${TELEGRAM_ENABLED:-0}"
@@ -1652,7 +1665,7 @@ telegram_configure() {
     TELEGRAM_ENABLED="$old_enabled"
     TELEGRAM_BOT_TOKEN="$old_token"
     TELEGRAM_CHAT_ID="$old_chat"
-    echo "Не прошло. Проверь токен и chat_id."
+    telegram_fail_hint
     return 1
 }
 
@@ -1927,7 +1940,7 @@ telegram_configure_tui() {
     TELEGRAM_ENABLED="$old_enabled"
     TELEGRAM_BOT_TOKEN="$old_token"
     TELEGRAM_CHAT_ID="$old_chat"
-    echo "Не прошло. Проверь токен и chat_id."
+    telegram_fail_hint
     return 1
 }
 
