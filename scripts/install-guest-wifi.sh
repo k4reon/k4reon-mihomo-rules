@@ -486,6 +486,7 @@ repair_guest_bridge() {
     uci set network.guest_dev=device
     uci set network.guest_dev.name='br-guest'
     uci set network.guest_dev.type='bridge'
+    uci set network.guest_dev.bridge_empty='1'
     uci -q delete network.guest.type
     uci -q delete network.guest.ifname
     uci set network.guest.device='br-guest'
@@ -501,11 +502,12 @@ repair_guest_bridge() {
     ifup guest >/dev/null 2>&1 || true
     sleep 2
 
-    if [ -d /sys/class/net/br-guest/brif ]; then
+    if ip -4 addr show br-guest 2>/dev/null | grep -q 'inet '; then
         say "Готово: br-guest поднят."
         say "Мост: $(ls /sys/class/net/br-guest/brif 2>/dev/null | tr '\n' ' ')"
     else
-        say "[!] br-guest не создан — проверьте network.guest.device."
+        say "[!] Гостевой интерфейс не получил адрес."
+        say "    Перезагрузи роутер: reboot"
         return 1
     fi
     return 0
@@ -595,6 +597,7 @@ create_guest() {
     uci set network.guest_dev=device
     uci set network.guest_dev.name='br-guest'
     uci set network.guest_dev.type='bridge'
+    uci set network.guest_dev.bridge_empty='1'
     uci set network.guest=interface
     uci set network.guest.proto='static'
     uci -q delete network.guest.type

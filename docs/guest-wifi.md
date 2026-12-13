@@ -68,6 +68,7 @@ firewall:      input REJECT, forward REJECT
 config device 'guest_dev'
     option name 'br-guest'
     option type 'bridge'
+    option bridge_empty '1'
 ```
 
 Раньше использовался `network.guest.type='bridge'`. При `wifi reload`
@@ -90,12 +91,20 @@ config device 'guest_dev'
 uci set network.guest_dev=device
 uci set network.guest_dev.name='br-guest'
 uci set network.guest_dev.type='bridge'
+uci set network.guest_dev.bridge_empty='1'
 uci -q delete network.guest.type
 uci -q delete network.guest.ifname
 uci set network.guest.device='br-guest'
 uci commit network
 /etc/init.d/network reload
 ifup guest
+```
+
+Если роутер уже был в сломанном состоянии, после этих команд может
+потребоваться перезагрузка:
+
+```sh
+reboot
 ```
 
 ## SSClash
