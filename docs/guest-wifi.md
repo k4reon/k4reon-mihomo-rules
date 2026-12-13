@@ -20,6 +20,7 @@ sh /tmp/install-guest-wifi.sh
 2) Проверить состояние
 3) Сделать QR-код для печати
 4) Удалить гостевую сеть
+5) Исправить br-guest (без смены SSID/пароля)
 0) Выйти
 ```
 
@@ -40,6 +41,7 @@ DNS для гостей [8.8.8.8,77.88.8.8]:
 ```sh
 sh /tmp/install-guest-wifi.sh --ssid "Kavaka-Guest" --password "..." --yes
 sh /tmp/install-guest-wifi.sh --status
+sh /tmp/install-guest-wifi.sh --repair    # починить br-guest, настройки не меняются
 sh /tmp/install-guest-wifi.sh --qr        # только QR по текущей сети
 sh /tmp/install-guest-wifi.sh --uninstall --yes
 sh /tmp/install-guest-wifi.sh --dry-run
@@ -77,8 +79,12 @@ config device 'guest_dev'
 
 ## Если гостевая сеть уже настроена старой версией
 
-Просто запусти скрипт и выбери `1) Создать / обновить гостевую сеть`,
-либо примени вручную:
+Проще всего запустить скрипт и выбрать
+`5) Исправить br-guest (без смены SSID/пароля)` — он только переделает
+мост и перезапустит Wi-Fi. Либо `1) Создать / обновить` — на уже
+настроенной сети скрипт спросит, оставить ли текущие параметры.
+
+Или примени вручную:
 
 ```sh
 uci set network.guest_dev=device

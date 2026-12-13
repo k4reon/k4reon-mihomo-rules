@@ -11,6 +11,7 @@
 #  Без вопросов:
 #    sh install-guest-wifi.sh --ssid "Kavaka-Guest" --password "12345678" --yes
 #    sh install-guest-wifi.sh --status
+#    sh install-guest-wifi.sh --repair       # починить br-guest без смены SSID/пароля
 #    sh install-guest-wifi.sh --qr           # только QR по текущей сети
 #    sh install-guest-wifi.sh --uninstall --yes
 #    sh install-guest-wifi.sh --dry-run
@@ -26,6 +27,7 @@ DRY_RUN=0
 ASSUME_YES=0
 STATUS_ONLY=0
 UNINSTALL=0
+REPAIR=0
 QR_ONLY=0
 QR_AT_CREATE=1
 SSID=""
@@ -49,6 +51,7 @@ while [ $# -gt 0 ]; do
         --yes|-y)  ASSUME_YES=1 ;;
         --status)  STATUS_ONLY=1 ;;
         --uninstall) UNINSTALL=1 ;;
+        --repair)  REPAIR=1 ;;
         --qr)      QR_ONLY=1 ;;
         --no-qr)   QR_AT_CREATE=0 ;;
         --ssid) SSID="${2:-}"; shift ;;
@@ -465,11 +468,88 @@ ssclash_remove_bypass() {
     esac
 }
 
+# ---------------- repair ----------------------------------------
+
+repair_guest_bridge() {
+    say ""
+    if ! uci -q get network.guest >/dev/null 2>&1; then
+        say "Гостевая сеть не настроена."
+        return 0
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        say "[dry-run] br-guest будет постоянным устройством, Wi-Fi перезапустится."
+        return 0
+    fi
+
+    backup_configs || die "не удалось создать бэкап."
+
+    uci set network.guest_dev=device
+    uci set network.guest_dev.name='br-guest'
+    uci set network.guest_dev.type='bridge'
+    uci -q delete network.guest.type
+    uci -q delete network.guest.ifname
+    uci set network.guest.device='br-guest'
+    uci commit network
+
+    say "Перезапуск сети и Wi-Fi..."
+    /etc/init.d/network reload >/dev/null 2>&1 || true
+    sleep 2
+    wifi down
+    sleep 2
+    wifi up
+    sleep 12
+    ifup guest >/dev/null 2>&1 || true
+    sleep 2
+
+    if [ -d /sys/class/net/br-guest/brif ]; then
+        say "Готово: br-guest поднят."
+        say "Мост: $(ls /sys/class/net/br-guest/brif 2>/dev/null | tr '\n' ' ')"
+    else
+        say "[!] br-guest не создан — проверьте network.guest.device."
+        return 1
+    fi
+    return 0
+}
+
 # ---------------- create/update --------------------------------
 
 create_guest() {
     say ""
     say "Гостевая сеть:"
+
+    keep=0
+    if uci -q get network.guest >/dev/null 2>&1; then
+        if [ "$ASSUME_YES" -eq 1 ]; then
+            keep=1
+        else
+            printf 'Сеть уже настроена. Оставить текущие SSID, пароль, подсеть и DNS? [Y/n]: '
+            read -r ans
+            case "$ans" in
+                n|N|no|нет|Нет) keep=0 ;;
+                *) keep=1 ;;
+            esac
+        fi
+    fi
+
+    if [ "$keep" -eq 1 ]; then
+        [ -n "$SSID" ] || SSID="$(existing_value wireless.guest_radio0.ssid)"
+        [ -n "$PASSWORD" ] || PASSWORD="$(existing_value wireless.guest_radio0.key)"
+        curip="$(existing_value network.guest.ipaddr)"
+        curmask="$(existing_value network.guest.netmask)"
+        if [ -n "$curip" ] && [ -z "$SUBNET" ]; then
+            case "$curip" in
+                */*) SUBNET="$curip" ;;
+                *)   SUBNET="$curip/${curmask:-24}" ;;
+            esac
+        fi
+        [ -n "$DNS" ] || DNS="$(uci -q get dhcp.guest.dhcp_option 2>/dev/null | sed -n 's/^6,//p' | head -n1)"
+        [ -n "$DNS" ] || DNS="8.8.8.8,77.88.8.8"
+        [ -n "$SSID" ] || die "не удалось прочитать текущий SSID."
+        [ -n "$PASSWORD" ] || die "не удалось прочитать текущий пароль."
+        [ -n "$SUBNET" ] || die "не удалось прочитать текущую подсеть."
+        say "  параметры: оставляю текущие"
+    fi
+
     ask_ssid
     ask_password
     ask_subnet
@@ -726,6 +806,10 @@ if [ "$STATUS_ONLY" -eq 1 ]; then
     exit 0
 fi
 
+if [ "$REPAIR" -eq 1 ]; then
+    if repair_guest_bridge; then exit 0; else exit 1; fi
+fi
+
 if [ "$UNINSTALL" -eq 1 ]; then
     if uninstall_guest; then exit 0; else exit 1; fi
 fi
@@ -755,6 +839,7 @@ while :; do
     say "  2) Проверить состояние"
     say "  3) Сделать QR-код для печати"
     say "  4) Удалить гостевую сеть"
+    say "  5) Исправить br-guest (без смены SSID/пароля)"
     say "  0) Выйти"
     printf 'Выбор: '
     read -r choice
@@ -763,7 +848,8 @@ while :; do
         2)    show_status; continue ;;
         3)    qr_generate; continue ;;
         4)    uninstall_guest; continue ;;
+        5)    repair_guest_bridge; continue ;;
         0)    say "Выход."; exit 0 ;;
-        *)    say "Введите 1–4 или 0." ;;
+        *)    say "Введите 1–5 или 0." ;;
     esac
 done
