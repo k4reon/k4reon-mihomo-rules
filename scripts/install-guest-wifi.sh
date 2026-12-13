@@ -510,12 +510,20 @@ create_guest() {
     backup_configs || die "не удалось создать бэкап."
 
     # network
+    # br-guest как отдельное устройство: netifd не удаляет его при
+    # wifi/roamd reload, иначе hostapd не может поднять гостевой BSS.
+    uci set network.guest_dev=device
+    uci set network.guest_dev.name='br-guest'
+    uci set network.guest_dev.type='bridge'
     uci set network.guest=interface
     uci set network.guest.proto='static'
-    uci set network.guest.type='bridge'
+    uci -q delete network.guest.type
+    uci -q delete network.guest.ifname
+    uci set network.guest.device='br-guest'
     uci set network.guest.ipaddr="$IP"
     uci set network.guest.netmask="$NETMASK"
     uci commit network
+    /etc/init.d/network reload >/dev/null 2>&1 || true
 
     # dhcp
     uci set dhcp.guest=dhcp
@@ -579,8 +587,9 @@ create_guest() {
 
     say "Применение Wi-Fi..."
     wifi reload
-    sleep 4
-    ifup guest >/dev/null 2>&1 || /etc/init.d/network reload
+    sleep 2
+    /etc/init.d/network reload >/dev/null 2>&1 || true
+    ifup guest >/dev/null 2>&1 || true
     sleep 3
     /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
     /etc/init.d/firewall reload >/dev/null 2>&1 || true
@@ -610,7 +619,11 @@ show_status() {
     if uci -q get network.guest >/dev/null 2>&1; then
         say "  интерфейс: guest"
         say "  адрес:     $(uci -q get network.guest.ipaddr)/$(uci -q get network.guest.netmask)"
-        say "  bridge:    $(uci -q get network.guest.type)"
+        say "  bridge:    $(uci -q get network.guest_dev.name || uci -q get network.guest.type)"
+        if [ -z "$(uci -q get network.guest_dev)" ] && [ "$(uci -q get network.guest.type)" = "bridge" ]; then
+            say "  [!] старый формат bridge: перезапустите создание/обновление,"
+            say "      иначе br-guest может пропасть после reboot/reload."
+        fi
         say "  SSID:      $(uci -q get wireless.guest_radio0.ssid)"
         say "  DHCP:      $(uci -q get dhcp.guest.start)–$(( $(uci -q get dhcp.guest.start) + $(uci -q get dhcp.guest.limit) - 1 ))"
         say "  DNS:       $(uci -q get dhcp.guest.dhcp_option | sed -n 's/^6,//p' | head -n1)"
@@ -678,6 +691,7 @@ uninstall_guest() {
     for radio in $(detect_radios); do
         uci -q delete "wireless.guest_$radio"
     done
+    uci -q delete network.guest_dev
     uci -q delete network.guest
     uci -q delete dhcp.guest
     uci -q delete firewall.guest

@@ -48,7 +48,8 @@ sh /tmp/install-guest-wifi.sh --dry-run
 ## Что настраивается
 
 ```text
-сеть guest:    192.168.30.1/24, type bridge (br-guest)
+сеть guest:    192.168.30.1/24
+bridge:        br-guest, постоянное устройство (config device)
 DHCP:          100–199, lease 2h
 DNS:           8.8.8.8,77.88.8.8
 IPv6:          отключён
@@ -59,8 +60,37 @@ firewall:      input REJECT, forward REJECT
                доступа guest → lan нет
 ```
 
-Ключевой момент — `network.guest.type='bridge'`. Без него netifd поднимает
-гостевую сеть только на одном radio, а второй SSID остаётся без IP.
+Ключевой момент — `br-guest` создаётся как отдельное устройство:
+
+```text
+config device 'guest_dev'
+    option name 'br-guest'
+    option type 'bridge'
+```
+
+Раньше использовался `network.guest.type='bridge'`. При `wifi reload`
+или перезапуске `roamd` netifd мог убрать пустой мост, hostapd не
+находил `br-guest` и гостевой BSS падал, а вместе с ним застревал
+5 ГГц. Отдельное `config device` живёт постоянно, поэтому гостевой
+мост не пропадает при reload и после перезагрузки. Именно это
+ломало гостевую сеть после воскресной перезагрузки роутера.
+
+## Если гостевая сеть уже настроена старой версией
+
+Просто запусти скрипт и выбери `1) Создать / обновить гостевую сеть`,
+либо примени вручную:
+
+```sh
+uci set network.guest_dev=device
+uci set network.guest_dev.name='br-guest'
+uci set network.guest_dev.type='bridge'
+uci -q delete network.guest.type
+uci -q delete network.guest.ifname
+uci set network.guest.device='br-guest'
+uci commit network
+/etc/init.d/network reload
+ifup guest
+```
 
 ## SSClash
 
