@@ -11,7 +11,6 @@
 #  Без вопросов:
 #    sh install-guest-wifi.sh --ssid "Kavaka-Guest" --password "12345678" --yes
 #    sh install-guest-wifi.sh --status
-#    sh install-guest-wifi.sh --repair       # починить br-guest без смены SSID/пароля
 #    sh install-guest-wifi.sh --qr           # только QR по текущей сети
 #    sh install-guest-wifi.sh --uninstall --yes
 #    sh install-guest-wifi.sh --dry-run
@@ -27,7 +26,6 @@ DRY_RUN=0
 ASSUME_YES=0
 STATUS_ONLY=0
 UNINSTALL=0
-REPAIR=0
 QR_ONLY=0
 QR_AT_CREATE=1
 SSID=""
@@ -51,7 +49,6 @@ while [ $# -gt 0 ]; do
         --yes|-y)  ASSUME_YES=1 ;;
         --status)  STATUS_ONLY=1 ;;
         --uninstall) UNINSTALL=1 ;;
-        --repair)  REPAIR=1 ;;
         --qr)      QR_ONLY=1 ;;
         --no-qr)   QR_AT_CREATE=0 ;;
         --ssid) SSID="${2:-}"; shift ;;
@@ -468,51 +465,6 @@ ssclash_remove_bypass() {
     esac
 }
 
-# ---------------- repair ----------------------------------------
-
-repair_guest_bridge() {
-    say ""
-    if ! uci -q get network.guest >/dev/null 2>&1; then
-        say "Гостевая сеть не настроена."
-        return 0
-    fi
-    if [ "$DRY_RUN" -eq 1 ]; then
-        say "[dry-run] br-guest будет постоянным устройством, Wi-Fi перезапустится."
-        return 0
-    fi
-
-    backup_configs || die "не удалось создать бэкап."
-
-    uci set network.guest_dev=device
-    uci set network.guest_dev.name='br-guest'
-    uci set network.guest_dev.type='bridge'
-    uci set network.guest_dev.bridge_empty='1'
-    uci -q delete network.guest.type
-    uci -q delete network.guest.ifname
-    uci set network.guest.device='br-guest'
-    uci commit network
-
-    say "Перезапуск сети и Wi-Fi..."
-    /etc/init.d/network reload >/dev/null 2>&1 || true
-    sleep 2
-    wifi down
-    sleep 2
-    wifi up
-    sleep 12
-    ifup guest >/dev/null 2>&1 || true
-    sleep 2
-
-    if ip -4 addr show br-guest 2>/dev/null | grep -q 'inet '; then
-        say "Готово: br-guest поднят."
-        say "Мост: $(ls /sys/class/net/br-guest/brif 2>/dev/null | tr '\n' ' ')"
-    else
-        say "[!] Гостевой интерфейс не получил адрес."
-        say "    Перезагрузи роутер: reboot"
-        return 1
-    fi
-    return 0
-}
-
 # ---------------- create/update --------------------------------
 
 create_guest() {
@@ -669,11 +621,21 @@ create_guest() {
     uci commit firewall
 
     say "Применение Wi-Fi..."
+    /etc/init.d/network reload >/dev/null 2>&1 || true
+    sleep 1
     wifi reload
     sleep 2
-    /etc/init.d/network reload >/dev/null 2>&1 || true
     ifup guest >/dev/null 2>&1 || true
-    sleep 3
+    sleep 8
+    if ! ip -4 addr show br-guest 2>/dev/null | grep -q 'inet '; then
+        say "Гостевой интерфейс не поднялся, перезапускаю Wi-Fi..."
+        wifi down
+        sleep 2
+        wifi up
+        sleep 12
+        ifup guest >/dev/null 2>&1 || true
+        sleep 2
+    fi
     /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
     /etc/init.d/firewall reload >/dev/null 2>&1 || true
     sleep 2
@@ -682,10 +644,11 @@ create_guest() {
 
     say ""
     say "Готово."
-    if [ -d /sys/class/net/br-guest/brif ]; then
+    if ip -4 addr show br-guest 2>/dev/null | grep -q 'inet '; then
         say "Мост: br-guest ($(ls /sys/class/net/br-guest/brif 2>/dev/null | tr '\n' ' '))"
     else
-        say "[!] br-guest не создан — проверьте network.guest.type=bridge и radio."
+        say "[!] Гостевой интерфейс не получил адрес."
+        say "    Перезагрузи роутер: reboot"
     fi
     say "SSID: $SSID, подсеть: $IP/$PREFIX"
     if [ "$QR_AT_CREATE" -eq 1 ]; then
@@ -809,10 +772,6 @@ if [ "$STATUS_ONLY" -eq 1 ]; then
     exit 0
 fi
 
-if [ "$REPAIR" -eq 1 ]; then
-    if repair_guest_bridge; then exit 0; else exit 1; fi
-fi
-
 if [ "$UNINSTALL" -eq 1 ]; then
     if uninstall_guest; then exit 0; else exit 1; fi
 fi
@@ -842,7 +801,6 @@ while :; do
     say "  2) Проверить состояние"
     say "  3) Сделать QR-код для печати"
     say "  4) Удалить гостевую сеть"
-    say "  5) Исправить br-guest (без смены SSID/пароля)"
     say "  0) Выйти"
     printf 'Выбор: '
     read -r choice
@@ -851,8 +809,7 @@ while :; do
         2)    show_status; continue ;;
         3)    qr_generate; continue ;;
         4)    uninstall_guest; continue ;;
-        5)    repair_guest_bridge; continue ;;
         0)    say "Выход."; exit 0 ;;
-        *)    say "Введите 1–5 или 0." ;;
+        *)    say "Введите 1–4 или 0." ;;
     esac
 done
