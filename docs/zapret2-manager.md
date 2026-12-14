@@ -45,6 +45,25 @@
 
 ## CLI
 
+После первого запуска скрипт ставит себя в `/usr/local/sbin`:
+
+```text
+/usr/local/sbin/zapret2-manager
+/usr/local/sbin/zapret2 -> zapret2-manager
+```
+
+Короткая команда:
+
+```sh
+zapret2
+```
+
+Полная:
+
+```sh
+zapret2-manager
+```
+
 ```sh
 zapret2-manager.sh                 # меню
 zapret2-manager.sh check

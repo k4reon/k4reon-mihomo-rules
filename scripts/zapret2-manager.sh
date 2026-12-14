@@ -780,9 +780,24 @@ main_menu() {
     done
 }
 
+install_self() {
+    local src target short
+    src=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
+    target="/usr/local/sbin/zapret2-manager"
+    short="/usr/local/sbin/zapret2"
+    mkdir -p /usr/local/sbin 2>/dev/null || true
+    if [ "$src" != "$(readlink -f "$target" 2>/dev/null || true)" ] && [ -f "$src" ]; then
+        install -m 700 "$src" "$target" 2>/dev/null || true
+    fi
+    if [ -x "$target" ]; then
+        ln -sf "$target" "$short" 2>/dev/null || true
+    fi
+}
+
 usage() {
     cat <<EOF
 zapret2-manager $VERSION
+short command: zapret2
 
 Usage:
   zapret2-manager.sh                 interactive menu
@@ -807,6 +822,8 @@ exec 9>"$LOCK" 2>/dev/null || true
 if command -v flock >/dev/null 2>&1; then
     flock -n 9 || die "уже запущен другой экземпляр"
 fi
+
+[ "$(id -u)" = "0" ] && install_self
 
 case "${1:-}" in
     "") main_menu ;;
