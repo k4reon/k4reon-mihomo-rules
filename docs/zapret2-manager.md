@@ -53,6 +53,10 @@ zapret2
 zapret2-manager
 ```
 
+Сетевые запросы скрипта идут по IPv4: GitHub — `curl -4`,
+`apt` — `Acquire::ForceIPv4=true`, проверка YouTube — `curl -4`,
+`blockcheck2` — `IPVS=4`. Системный IPv6 при этом не отключается.
+
 ## Меню
 
 ```text

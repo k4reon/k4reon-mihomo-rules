@@ -437,8 +437,8 @@ download_zapret() {
 install_deps() {
     say "Установка зависимостей..."
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq || return 1
-    apt-get install -y -qq curl wget ca-certificates nftables conntrack \
+    apt-get -o Acquire::ForceIPv4=true update -qq || return 1
+    apt-get -o Acquire::ForceIPv4=true install -y -qq curl wget ca-certificates nftables conntrack \
         dnsutils iproute2 procps python3 iptables ipset >/dev/null || return 1
     return 0
 }
@@ -544,7 +544,9 @@ PY
     sleep 2
     if service_active && yt_ok 8; then
         mkdir -p "$PROFILE_DIR"
-        cp -a "$file" "$PROFILE_DIR/$label.conf"
+        if [ "$(readlink -f "$file")" != "$(readlink -f "$PROFILE_DIR/$label.conf" 2>/dev/null || true)" ]; then
+            cp -a "$file" "$PROFILE_DIR/$label.conf"
+        fi
         state_write "$(installed_version)" "$label" "minimal" "off" "$(date '+%F %T')"
         ok "стратегия $label применена"
         return 0
@@ -717,7 +719,7 @@ edit_strategy() {
 EOF
     fi
     if ! command -v nano >/dev/null 2>&1; then
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nano >/dev/null 2>&1 || true
+        DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y -qq nano >/dev/null 2>&1 || true
     fi
     if command -v nano >/dev/null 2>&1; then
         nano "$file"
