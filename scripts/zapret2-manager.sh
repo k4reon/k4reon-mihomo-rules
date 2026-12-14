@@ -142,25 +142,25 @@ _tui_draw_menu() {
     for ((i = 0; i < n; i++)); do
         key="${_TUI_KEYS[$i]}"; label="${_TUI_LABELS[$i]}"; style="${_TUI_STYLES[$i]}"
         if [ "$style" = "gap" ]; then
-            printf '\n'; continue
+            printf '\033[K\n'; continue
         fi
         if [ "$i" = "$sel" ]; then
             if [ "$style" = "danger" ]; then
-                printf '\033[41;97m › %2s. %s \033[0m\n' "$key" "$label"
+                printf '\033[41;97m › %2s. %s \033[0m\033[K\n' "$key" "$label"
             else
-                printf '\033[42;30m › %2s. %s \033[0m\n' "$key" "$label"
+                printf '\033[42;30m › %2s. %s \033[0m\033[K\n' "$key" "$label"
             fi
         else
             case "$style" in
-                primary) printf '   %s%2s.%s %s%s%s\n' "$C_GREEN" "$key" "$C_RESET" "$C_BOLD" "$label" "$C_RESET" ;;
-                danger)  printf '   %s%2s.%s %s\n' "$C_RED" "$key" "$C_RESET" "$label" ;;
-                *)       printf '   %s%2s.%s %s\n' "$C_BLUE" "$key" "$C_RESET" "$label" ;;
+                primary) printf '   %s%2s.%s %s%s%s\033[K\n' "$C_GREEN" "$key" "$C_RESET" "$C_BOLD" "$label" "$C_RESET" ;;
+                danger)  printf '   %s%2s.%s %s\033[K\n' "$C_RED" "$key" "$C_RESET" "$label" ;;
+                *)       printf '   %s%2s.%s %s\033[K\n' "$C_BLUE" "$key" "$C_RESET" "$label" ;;
             esac
         fi
     done
-    printf '\n  %s↑/↓ или номер пункта · Enter — выбрать%s\n' "$C_DIM" "$C_RESET"
+    printf '\033[K\n  %s↑/↓ или номер пункта · Enter — выбрать%s\033[K\n' "$C_DIM" "$C_RESET"
     for line in "${_TUI_FOOTER[@]}"; do
-        printf '  %s%s%s\n' "$C_DIM" "$line" "$C_RESET"
+        printf '  %s%s%s\033[K\n' "$C_DIM" "$line" "$C_RESET"
     done
 }
 
@@ -789,6 +789,99 @@ do_report() {
     ok "Отчёт: $f"
 }
 
+# ------------------------- swap -------------------------
+
+swap_summary() {
+    local s
+    s=$(swapon --show --noheadings 2>/dev/null | awk '{print $1" "$3}' | tr '\n' ' ')
+    [ -n "$s" ] && printf '%s' "$s" || printf 'нет'
+}
+
+auto_swap_gb() {
+    local ram
+    ram=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+    if [ -z "$ram" ] || [ "$ram" -le 2048 ]; then
+        printf '2'
+    elif [ "$ram" -le 4096 ]; then
+        printf '4'
+    elif [ "$ram" -le 8192 ]; then
+        printf '4'
+    else
+        printf '8'
+    fi
+}
+
+configure_swap() {
+    local spec="${1:-auto}" size_gb free_mb need_mb
+    if [ "$spec" = "auto" ]; then
+        size_gb=$(auto_swap_gb)
+    else
+        size_gb="$spec"
+    fi
+    case "$size_gb" in
+        ''|*[!0-9]*) fail "размер swap должен быть числом ГБ"; return 1 ;;
+    esac
+    if [ "$size_gb" -lt 1 ] || [ "$size_gb" -gt 32 ]; then
+        fail "размер swap должен быть от 1 до 32 ГБ"
+        return 1
+    fi
+    free_mb=$(df -Pm / 2>/dev/null | awk 'NR==2{print $4}')
+    need_mb=$((size_gb * 1024 + 256))
+    if [ -n "$free_mb" ] && [ "$free_mb" -lt "$need_mb" ]; then
+        fail "недостаточно места на /: свободно ${free_mb} МБ, нужно ~${need_mb} МБ"
+        return 1
+    fi
+
+    if swapon --show=NAME --noheadings 2>/dev/null | grep -qx '/swapfile'; then
+        swapoff /swapfile 2>/dev/null || { fail "не удалось отключить старый /swapfile"; return 1; }
+    fi
+    rm -f /swapfile
+    if ! fallocate -l "${size_gb}G" /swapfile 2>/dev/null; then
+        dd if=/dev/zero of=/swapfile bs=1M count=$((size_gb * 1024)) status=none || { fail "не удалось создать /swapfile"; return 1; }
+    fi
+    chmod 600 /swapfile
+    mkswap /swapfile >/dev/null 2>&1 || { fail "mkswap не удался"; return 1; }
+    swapon /swapfile 2>/dev/null || { fail "swapon не удался"; return 1; }
+
+    if grep -q '^/swapfile[[:space:]]' /etc/fstab 2>/dev/null; then
+        sed -i '/^\/swapfile[[:space:]]/d' /etc/fstab
+    fi
+    echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    echo 'vm.swappiness=10' > /etc/sysctl.d/99-swappiness.conf
+    sysctl -p /etc/sysctl.d/99-swappiness.conf >/dev/null 2>&1 || true
+
+    ok "swap ${size_gb}G создан"
+    swapon --show
+    free -h | head -n 3
+}
+
+swap_menu() {
+    local c size
+    while :; do
+        tui_clear
+        status_card
+        say ""
+        say "Swap сейчас: $(swap_summary)"
+        say "Размер автоматически: $(auto_swap_gb) ГБ"
+        tui_menu_reset
+        tui_menu_add 1 "Автоматически ($(auto_swap_gb) ГБ)"
+        tui_menu_add 2 "Вручную (размер в ГБ)"
+        tui_menu_add 0 "Назад"
+        tui_menu_footer "Быстрый запуск: zapret2 доступен из любой точки системы"
+        tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
+        tui_menu_choose c 1
+        case "$c" in
+            1) configure_swap auto; pause ;;
+            2)
+                size=$(ask "Размер swap в ГБ" "$(auto_swap_gb)")
+                [ -n "$size" ] && configure_swap "$size"
+                pause
+                ;;
+            0) return 0 ;;
+        esac
+    done
+}
+
 # ------------------------- rollback / uninstall -------------------------
 
 rollback_last() {
@@ -863,8 +956,9 @@ main_menu() {
         tui_menu_add 3 "Установить / обновить zapret2" primary
         tui_menu_add 4 "Стратегии"
         tui_menu_add 5 "Показать статус"
-        tui_menu_add 6 "Отчёт"
-        tui_menu_add 7 "Удалить / откатить" danger
+        tui_menu_add 6 "Настроить swap"
+        tui_menu_add 7 "Отчёт"
+        tui_menu_add 8 "Удалить / откатить" danger
         tui_menu_add 0 "Выход"
         tui_menu_footer "Быстрый запуск: zapret2 доступен из любой точки системы"
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
@@ -884,8 +978,9 @@ main_menu() {
                 ;;
             4) strategy_menu ;;
             5) do_status; pause ;;
-            6) do_report; pause ;;
-            7)
+            6) swap_menu ;;
+            7) do_report; pause ;;
+            8)
                 local u
                 tui_clear
                 status_card
@@ -935,6 +1030,7 @@ Usage:
   zapret2-manager.sh install --force install even if YouTube works
   zapret2-manager.sh scan            blockcheck2 and pick strategy
   zapret2-manager.sh edit            edit manual strategy in nano
+  zapret2-manager.sh swap [auto|GB]  configure swap
   zapret2-manager.sh apply FILE      apply profile file
   zapret2-manager.sh rollback        rollback last config
   zapret2-manager.sh uninstall       remove zapret2
@@ -964,6 +1060,10 @@ case "${1:-}" in
         do_install "$force"
         ;;
     scan) do_scan ;;
+    swap)
+        shift || true
+        if [ -n "${1:-}" ]; then configure_swap "$1"; else swap_menu; fi
+        ;;
     edit) edit_strategy ;;
     apply) shift || true; [ -n "${1:-}" ] || die "укажи файл"; configure_profile_file "$1" "${2:-custom}" ;;
     rollback) rollback_last ;;
