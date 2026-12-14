@@ -31,16 +31,17 @@
 
 ## Запуск
 
-Установка на сервер:
+Установка и сразу запуск меню одной командой:
 
 ```sh
 wget -O /usr/local/sbin/zapret2-manager \
-  https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/zapret2-manager.sh
-chmod 700 /usr/local/sbin/zapret2-manager
-ln -sf /usr/local/sbin/zapret2-manager /usr/local/sbin/zapret2
+  https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/zapret2-manager.sh \
+  && chmod 700 /usr/local/sbin/zapret2-manager \
+  && ln -sf /usr/local/sbin/zapret2-manager /usr/local/sbin/zapret2 \
+  && /usr/local/sbin/zapret2-manager
 ```
 
-Запуск:
+При повторном запуске:
 
 ```sh
 zapret2

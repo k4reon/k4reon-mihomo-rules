@@ -40,9 +40,9 @@ log()  { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG" 2>/dev/null || true; 
 ask() {
     local prompt="$1" def="${2:-}" ans
     if [ -n "$def" ]; then
-        printf '%s [%s]: ' "$prompt" "$def"
+        printf '%s [%s]: ' "$prompt" "$def" >&2
     else
-        printf '%s: ' "$prompt"
+        printf '%s: ' "$prompt" >&2
     fi
     read -r ans || ans=""
     printf '%s' "${ans:-$def}"
@@ -50,7 +50,7 @@ ask() {
 
 confirm() {
     local prompt="$1" def="${2:-N}" ans
-    printf '%s [%s]: ' "$prompt" "$def"
+    printf '%s [%s]: ' "$prompt" "$def" >&2
     read -r ans || ans=""
     ans="${ans:-$def}"
     case "$ans" in y|Y|yes|да|Да|1) return 0 ;; *) return 1 ;; esac
@@ -95,7 +95,7 @@ card() {
         printf '%s│%s  %s%s%s%*s%s%s%*s%s│%s\n' \
             "$C_GREEN" "$C_RESET" "$C_DIM" "$label" "$C_RESET" \
             "$((lw - ${#label} + 3))" "" "$value" "$C_RESET" \
-            "$((inner - lw - 3 - ${#plain}))" "" "$C_GREEN" "$C_RESET"
+            "$((inner - lw - 3 - ${#plain} + 2))" "" "$C_GREEN" "$C_RESET"
     done
     printf '%s╰%s╯%s\n' "$C_GREEN" "$hr" "$C_RESET"
 }
@@ -103,10 +103,17 @@ card() {
 menu_line() {
     local num="$1" label="$2" style="${3:-}"
     case "$style" in
-        primary) printf '  %s%s.%s %s%s%s\n' "$C_GREEN" "$num" "$C_RESET" "$C_BOLD" "$label" "$C_RESET" ;;
-        danger)  printf '  %s%s.%s %s%s%s\n' "$C_RED" "$num" "$C_RESET" "$C_RED" "$label" "$C_RESET" ;;
+        primary) printf '  %s%2s.%s %s%s%s\n' "$C_GREEN" "$num" "$C_RESET" "$C_BOLD" "$label" "$C_RESET" ;;
+        danger)  printf '  %s%2s.%s %s%s%s\n' "$C_RED" "$num" "$C_RESET" "$C_RED" "$label" "$C_RESET" ;;
         *)       printf '  %s%2s.%s %s\n' "$C_BLUE" "$num" "$C_RESET" "$label" ;;
     esac
+}
+
+menu_footer() {
+    printf '\n'
+    printf '  %sномер пункта · Enter — выбрать%s\n' "$C_DIM" "$C_RESET"
+    printf '  %sБыстрый запуск: zapret2 доступен из любой точки системы%s\n' "$C_DIM" "$C_RESET"
+    printf '  %sДокументация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md%s\n' "$C_DIM" "$C_RESET"
 }
 
 # ------------------------- helpers -------------------------
@@ -714,6 +721,7 @@ strategy_menu() {
         menu_line 3 "Редактировать вручную (nano)"
         menu_line 4 "Применить профиль из файла"
         menu_line 0 "Назад"
+        menu_footer
         local c
         c=$(ask "Выбор" "0")
         case "$c" in
@@ -746,6 +754,7 @@ main_menu() {
         menu_line 6 "Отчёт"
         menu_line 7 "Удалить / откатить" danger
         menu_line 0 "Выход"
+        menu_footer
         c=$(ask "Выбор" "0")
         case "$c" in
             1) check_server; pause ;;
@@ -818,7 +827,7 @@ EOF
 # ------------------------- main -------------------------
 
 [ "$TUI" -eq 1 ] && mkdir -p "$REPORT_DIR"
-exec 9>"$LOCK" 2>/dev/null || true
+exec 9>"$LOCK" || true
 if command -v flock >/dev/null 2>&1; then
     flock -n 9 || die "уже запущен другой экземпляр"
 fi
