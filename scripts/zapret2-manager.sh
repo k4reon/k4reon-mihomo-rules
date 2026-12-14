@@ -1,0 +1,830 @@
+#!/bin/bash
+# zapret2-manager — YouTube DPI bypass manager for Ubuntu/Debian VPS
+# Scope: YouTube only. Latest zapret2 release. TUI + CLI.
+
+set -uo pipefail
+
+VERSION="1.0"
+ZAPRET_DIR="/opt/zapret2"
+CONF="$ZAPRET_DIR/config"
+HOSTS="$ZAPRET_DIR/ipset/zapret-hosts-user.txt"
+STATE_DIR="/etc/zapret2-manager"
+STATE_FILE="$STATE_DIR/state.conf"
+PROFILE_DIR="$STATE_DIR/profiles"
+BACKUP_ROOT="/root/zapret2-backups"
+REPORT_DIR="/root/zapret2-reports"
+LOG="/var/log/zapret2-manager.log"
+DROPIN="/etc/systemd/system/zapret2.service.d/restart.conf"
+LOCK="/run/zapret2-manager.lock"
+FALLBACK_VERSION="1.0.9"
+WAN=""
+TUI=1
+
+if [ -t 1 ]; then
+    C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'
+    C_GREEN=$'\033[32m'; C_RED=$'\033[31m'; C_YELLOW=$'\033[33m'; C_BLUE=$'\033[36m'
+else
+    C_RESET=""; C_BOLD=""; C_DIM=""; C_GREEN=""; C_RED=""; C_YELLOW=""; C_BLUE=""
+    TUI=0
+fi
+
+[ "${NO_TUI:-0}" = "1" ] && TUI=0
+
+say()  { printf '%s\n' "$*"; }
+ok()   { printf '%s[OK]%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
+warn() { printf '%s[WARN]%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
+fail() { printf '%s[FAIL]%s %s\n' "$C_RED" "$C_RESET" "$*"; }
+die()  { fail "$*"; exit 1; }
+log()  { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG" 2>/dev/null || true; }
+
+ask() {
+    local prompt="$1" def="${2:-}" ans
+    if [ -n "$def" ]; then
+        printf '%s [%s]: ' "$prompt" "$def"
+    else
+        printf '%s: ' "$prompt"
+    fi
+    read -r ans || ans=""
+    printf '%s' "${ans:-$def}"
+}
+
+confirm() {
+    local prompt="$1" def="${2:-N}" ans
+    printf '%s [%s]: ' "$prompt" "$def"
+    read -r ans || ans=""
+    ans="${ans:-$def}"
+    case "$ans" in y|Y|yes|да|Да|1) return 0 ;; *) return 1 ;; esac
+}
+
+pause() {
+    [ "$TUI" -eq 1 ] || return 0
+    printf '\n  %sEnter — продолжить...%s' "$C_DIM" "$C_RESET"
+    read -r _ || true
+}
+
+tui_clear() {
+    [ "$TUI" -eq 1 ] && printf '\033[H\033[2J'
+}
+
+strip_ansi() {
+    sed $'s/\x1b\\[[0-9;]*m//g' <<<"$1"
+}
+
+card() {
+    local title="$1"; shift
+    local pairs=("$@") i label value plain lw=0 vw=0 inner line title_plain
+    title_plain=$(strip_ansi "$title")
+    for ((i = 0; i < ${#pairs[@]}; i += 2)); do
+        label="${pairs[$i]}"; value="${pairs[$((i+1))]}"
+        plain=$(strip_ansi "$value")
+        (( ${#label} > lw )) && lw=${#label}
+        (( ${#plain} > vw )) && vw=${#plain}
+    done
+    inner=$((lw + 3 + vw))
+    (( ${#title_plain} > inner )) && inner=${#title_plain}
+    [ "$inner" -lt 42 ] && inner=42
+    local hr=""
+    for ((i = 0; i < inner + 4; i++)); do hr+="─"; done
+    printf '%s╭%s╮%s\n' "$C_GREEN" "$hr" "$C_RESET"
+    printf '%s│%s  %s%s%*s%s│%s\n' "$C_GREEN" "$C_RESET" "$title" "$C_RESET" \
+        "$((inner - ${#title_plain} + 2))" "" "$C_GREEN" "$C_RESET"
+    printf '%s├%s┤%s\n' "$C_GREEN" "$hr" "$C_RESET"
+    for ((i = 0; i < ${#pairs[@]}; i += 2)); do
+        label="${pairs[$i]}"; value="${pairs[$((i+1))]}"
+        plain=$(strip_ansi "$value")
+        printf '%s│%s  %s%s%s%*s%s%s%*s%s│%s\n' \
+            "$C_GREEN" "$C_RESET" "$C_DIM" "$label" "$C_RESET" \
+            "$((lw - ${#label} + 3))" "" "$value" "$C_RESET" \
+            "$((inner - lw - 3 - ${#plain}))" "" "$C_GREEN" "$C_RESET"
+    done
+    printf '%s╰%s╯%s\n' "$C_GREEN" "$hr" "$C_RESET"
+}
+
+menu_line() {
+    local num="$1" label="$2" style="${3:-}"
+    case "$style" in
+        primary) printf '  %s%s.%s %s%s%s\n' "$C_GREEN" "$num" "$C_RESET" "$C_BOLD" "$label" "$C_RESET" ;;
+        danger)  printf '  %s%s.%s %s%s%s\n' "$C_RED" "$num" "$C_RESET" "$C_RED" "$label" "$C_RESET" ;;
+        *)       printf '  %s%2s.%s %s\n' "$C_BLUE" "$num" "$C_RESET" "$label" ;;
+    esac
+}
+
+# ------------------------- helpers -------------------------
+
+headscale_or_none() { :; }
+
+wan_iface() {
+    local v
+    v=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+    [ -n "$v" ] || v=$(ip -6 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+    printf '%s' "$v"
+}
+
+wan_index() {
+    local i idx=1
+    for i in $(ls /sys/class/net 2>/dev/null); do
+        idx=$((idx + 1))
+        [ "$i" = "$WAN" ] && { printf '%s' "$idx"; return 0; }
+    done
+    printf '2'
+}
+
+installed_version() {
+    [ -f "$STATE_FILE" ] || { printf 'unknown'; return; }
+    # shellcheck disable=SC1090
+    . "$STATE_FILE" 2>/dev/null || true
+    printf '%s' "${INSTALLED_VERSION:-unknown}"
+}
+
+state_get() {
+    local key="$1"
+    [ -f "$STATE_FILE" ] || return 1
+    # shellcheck disable=SC1090
+    ( . "$STATE_FILE" 2>/dev/null; eval "printf '%s' \"\${$key:-}\"" )
+}
+
+state_write() {
+    local version="$1" strategy="$2" hostlist="$3" udp="$4" last="$5"
+    mkdir -p "$STATE_DIR" "$PROFILE_DIR"
+    cat > "$STATE_FILE" <<EOF
+INSTALLED_VERSION="$version"
+STRATEGY="$strategy"
+HOSTLIST="$hostlist"
+UDP="$udp"
+LAST_TEST="$last"
+EOF
+    chmod 600 "$STATE_FILE"
+}
+
+yt_test() {
+    local max="${1:-10}" url code failed=0
+    for url in \
+        "https://www.youtube.com" \
+        "https://youtu.be/dQw4w9WgXcQ" \
+        "https://redirector.googlevideo.com"; do
+        code=$(curl -4I -Ss -A Mozilla --max-time "$max" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)
+        [ -n "$code" ] || code="000"
+        [ "$code" = "000" ] && failed=1
+        printf '%-38s %s\n' "$url" "$code"
+    done
+    return "$failed"
+}
+
+yt_ok() {
+    local max="${1:-6}" code
+    code=$(curl -4I -Ss -A Mozilla --max-time "$max" -o /dev/null -w '%{http_code}' \
+        "https://youtu.be/dQw4w9WgXcQ" 2>/dev/null || true)
+    [ -n "$code" ] && [ "$code" != "000" ] && [ "${code:0:1}" != "5" ]
+}
+
+service_active() {
+    systemctl is-active --quiet zapret2 2>/dev/null
+}
+
+nft_has_table() {
+    nft list table inet zapret2 >/dev/null 2>&1
+}
+
+nft_has_udp() {
+    nft list table inet zapret2 2>/dev/null | grep -q 'udp dport 443'
+}
+
+# ------------------------- check -------------------------
+
+check_server() {
+    local fails=0
+    say "=== Проверка сервера ==="
+    [ "$(id -u)" = "0" ] && ok "root" || { fail "нужен root"; fails=$((fails+1)); }
+    if [ -f /etc/os-release ]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        ok "ОС: ${PRETTY_NAME:-unknown}"
+    else
+        warn "не найден /etc/os-release"
+    fi
+    command -v systemctl >/dev/null 2>&1 && ok "systemd" || { fail "systemd не найден"; fails=$((fails+1)); }
+    command -v nft >/dev/null 2>&1 && ok "nftables" || { fail "nft не найден"; fails=$((fails+1)); }
+    command -v curl >/dev/null 2>&1 && ok "curl" || warn "curl не установлен"
+    command -v python3 >/dev/null 2>&1 && ok "python3" || warn "python3 не установлен"
+    if command -v ufw >/dev/null 2>&1; then
+        ufw status 2>/dev/null | grep -q '^Status: active' && warn "UFW активен (не трогаем)" || ok "UFW неактивен"
+    else
+        warn "UFW не найден"
+    fi
+    command -v docker >/dev/null 2>&1 && ok "Docker" || warn "Docker не найден"
+    command -v nginx >/dev/null 2>&1 && ok "nginx" || warn "nginx не найден"
+    WAN=$(wan_iface)
+    if [ -n "$WAN" ]; then ok "WAN: $WAN"; else fail "не определён WAN"; fails=$((fails+1)); fi
+    if ip -6 route show default 2>/dev/null | grep -q default; then
+        warn "IPv6 default route есть; zapret будет только IPv4"
+    else
+        ok "IPv6 default route отсутствует"
+    fi
+    if swapon --show 2>/dev/null | grep -q .; then
+        ok "swap: $(swapon --show --noheadings 2>/dev/null | awk '{print $1" "$3}' | tr '\n' ' ')"
+    else
+        warn "swap отсутствует"
+    fi
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled nftables 2>/dev/null | grep -q '^enabled'; then
+        fail "nftables.service включён — возможен flush ruleset"
+        fails=$((fails+1))
+    else
+        ok "nftables.service не включён"
+    fi
+    if [ -d "$ZAPRET_DIR" ]; then
+        ok "zapret2: $(installed_version) $(service_active && echo active || echo inactive)"
+    else
+        ok "zapret2 не установлен"
+    fi
+    [ "$fails" -eq 0 ] && ok "критических проблем нет" || fail "критических проблем: $fails"
+    return "$fails"
+}
+
+# ------------------------- latest / download -------------------------
+
+latest_release() {
+    local api="/tmp/zapret2-api.json"
+    rm -f "$api"
+    if ! curl -4 -fsSL --max-time 25 "https://api.github.com/repos/bol-van/zapret2/releases/latest" -o "$api" 2>/dev/null; then
+        rm -f "$api"
+        return 1
+    fi
+    if ! python3 - "$api" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(1)
+tag = d.get("tag_name", "")
+tar = ""
+sha = ""
+digest = ""
+for a in d.get("assets", []):
+    name = a.get("name", "")
+    if name == f"zapret2-{tag}.tar.gz":
+        tar = a.get("browser_download_url", "")
+        digest = (a.get("digest") or "").replace("sha256:", "")
+    elif name == "sha256sum.txt":
+        sha = a.get("browser_download_url", "")
+if not tag or not tar or not sha:
+    sys.exit(1)
+print(tag)
+print(tar)
+print(sha)
+print(digest)
+PY
+    then
+        rm -f "$api"
+        return 1
+    fi
+    rm -f "$api"
+    return 0
+}
+
+download_zapret() {
+    local tag="$1" tar_url="$2" sha_url="$3" digest="$4"
+    local src="/root/Zapret"
+    local tarball="$src/zapret2-${tag}.tar.gz"
+    local dir="$src/zapret2-${tag}"
+    mkdir -p "$src"
+    say "Скачивание zapret2 $tag..." >&2
+    if ! curl -4 -fL --retry 3 --connect-timeout 15 -o "$tarball" "$tar_url"; then
+        return 1
+    fi
+    if [ -n "$digest" ]; then
+        if ! printf '%s  %s\n' "$digest" "$tarball" | sha256sum -c - >/dev/null 2>&1; then
+            fail "sha256 архива не совпал" >&2
+            return 1
+        fi
+    fi
+    rm -rf "$dir"
+    tar -xzf "$tarball" -C "$src" 2>/dev/null || return 1
+    [ -d "$dir" ] || { fail "каталог $dir не найден" >&2; return 1; }
+    if [ -f "$dir/sha256sum.txt" ]; then
+        if ! (cd "$dir" && sha256sum -c sha256sum.txt >/dev/null 2>&1); then
+            fail "sha256 бинарников не совпал" >&2
+            return 1
+        fi
+    fi
+    printf '%s' "$dir"
+}
+
+install_deps() {
+    say "Установка зависимостей..."
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq || return 1
+    apt-get install -y -qq curl wget ca-certificates nftables conntrack \
+        dnsutils iproute2 procps python3 iptables ipset >/dev/null || return 1
+    return 0
+}
+
+# ------------------------- backup -------------------------
+
+backup_all() {
+    local bk="$BACKUP_ROOT/$(date '+%Y-%m-%d_%H-%M-%S')"
+    mkdir -p "$bk"
+    chmod 700 "$bk"
+    nft list ruleset > "$bk/nft-before.txt" 2>/dev/null || true
+    ufw status verbose > "$bk/ufw-before.txt" 2>/dev/null || true
+    [ -f /etc/nginx/conf.d/msk-all.conf ] && cp -a /etc/nginx/conf.d/msk-all.conf "$bk/" 2>/dev/null || true
+    [ -f /opt/remnanode/docker-compose.yml ] && cp -a /opt/remnanode/docker-compose.yml "$bk/" 2>/dev/null || true
+    [ -f "$CONF" ] && cp -a "$CONF" "$bk/config" 2>/dev/null || true
+    [ -f "$HOSTS" ] && cp -a "$HOSTS" "$bk/zapret-hosts-user.txt" 2>/dev/null || true
+    systemctl cat zapret2 > "$bk/zapret2.service.txt" 2>/dev/null || true
+    printf '%s\n' "$bk"
+}
+
+# ------------------------- configure -------------------------
+
+write_hostlist_minimal() {
+    mkdir -p "$(dirname "$HOSTS")"
+    cat > "$HOSTS" <<'EOF'
+youtube.com
+www.youtube.com
+m.youtube.com
+youtu.be
+youtube-nocookie.com
+youtube.googleapis.com
+youtubei.googleapis.com
+youtubeembeddedplayer.googleapis.com
+ytimg.com
+i.ytimg.com
+s.ytimg.com
+ggpht.com
+yt3.ggpht.com
+googlevideo.com
+EOF
+    chmod 644 "$HOSTS" 2>/dev/null || true
+}
+
+configure_zapret() {
+    [ -f "$CONF" ] || { fail "нет $CONF"; return 1; }
+    WAN=$(wan_iface)
+    sed -i 's/^FWTYPE=.*/FWTYPE=nftables/' "$CONF"
+    sed -i 's/^MODE_FILTER=.*/MODE_FILTER=hostlist/' "$CONF"
+    sed -i 's/^FLOWOFFLOAD=.*/FLOWOFFLOAD=none/' "$CONF"
+    sed -i 's/^NFQWS2_ENABLE=.*/NFQWS2_ENABLE=1/' "$CONF"
+    sed -i 's/^NFQWS2_PORTS_TCP=.*/NFQWS2_PORTS_TCP=80,443/' "$CONF"
+    sed -i 's/^NFQWS2_PORTS_UDP=.*/NFQWS2_PORTS_UDP=/' "$CONF"
+    sed -i 's/^DISABLE_IPV6=.*/DISABLE_IPV6=1/' "$CONF"
+    if [ -n "$WAN" ]; then
+        sed -i "s|^IFACE_WAN=.*|IFACE_WAN=$WAN|" "$CONF"
+    fi
+    # TCP-only: remove QUIC profile line (Hysteria/QUIC is handled by mihomo)
+    sed -i '/--filter-udp=443 --filter-l7=quic/d' "$CONF"
+    write_hostlist_minimal
+    return 0
+}
+
+install_override() {
+    mkdir -p "$(dirname "$DROPIN")"
+    cat > "$DROPIN" <<'EOF'
+[Unit]
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+PIDFile=/run/nfqws2_1.pid
+Restart=on-failure
+RestartSec=3
+EOF
+    systemctl daemon-reload
+    systemctl enable zapret2 >/dev/null 2>&1 || true
+}
+
+configure_profile_file() {
+    # $1 = file with only --filter-... lines; $2 = strategy label
+    local file="$1" label="${2:-manual}" tmp bk
+    [ -f "$file" ] || { fail "нет файла $file"; return 1; }
+    if ! grep -q -- '--filter-tcp=443' "$file"; then
+        fail "в профиле нет строки --filter-tcp=443"
+        return 1
+    fi
+    bk="$BACKUP_ROOT/$(date '+%Y-%m-%d_%H-%M-%S')"
+    mkdir -p "$bk" && chmod 700 "$bk"
+    cp -a "$CONF" "$bk/config" 2>/dev/null || true
+    python3 - "$CONF" "$file" <<'PY'
+import re, sys
+conf, prof = sys.argv[1], open(sys.argv[2]).read().strip()
+s = open(conf).read()
+new = 'NFQWS2_OPT="\n' + prof + '\n"'
+pat = re.compile(r'^NFQWS2_OPT=".*?"', re.M | re.S)
+if pat.search(s):
+    s = pat.sub(new, s, count=1)
+else:
+    s += "\n" + new + "\n"
+open(conf, 'w').write(s)
+PY
+    systemctl restart zapret2
+    sleep 2
+    if service_active && yt_ok 8; then
+        mkdir -p "$PROFILE_DIR"
+        cp -a "$file" "$PROFILE_DIR/$label.conf"
+        state_write "$(installed_version)" "$label" "minimal" "off" "$(date '+%F %T')"
+        ok "стратегия $label применена"
+        return 0
+    fi
+    fail "стратегия $label не работает — откат"
+    cp -a "$bk/config" "$CONF"
+    systemctl restart zapret2 >/dev/null 2>&1 || true
+    return 1
+}
+
+# ------------------------- install -------------------------
+
+do_install() {
+    local force="${1:-0}" tag tar_url sha_url digest src dir answers
+    check_server || true
+    if [ "$force" != "1" ] && yt_ok 6; then
+        ok "YouTube уже доступен, установка не требуется (--force для принудительной)"
+        return 0
+    fi
+
+    if systemctl is-enabled nftables 2>/dev/null | grep -q '^enabled'; then
+        fail "nftables.service включён. Отключите его вручную: systemctl disable nftables"
+        return 1
+    fi
+
+    install_deps || { fail "не удалось установить зависимости"; return 1; }
+
+    local rel
+    rel=$(latest_release) || {
+        fail "не удалось получить latest-релиз zapret2"
+        say "Проверь доступ к GitHub API или укажи версию вручную."
+        return 1
+    }
+    tag=$(sed -n '1p' <<<"$rel")
+    tar_url=$(sed -n '2p' <<<"$rel")
+    sha_url=$(sed -n '3p' <<<"$rel")
+    digest=$(sed -n '4p' <<<"$rel")
+    say "Последняя версия: $tag"
+
+    src=$(download_zapret "$tag" "$tar_url" "$sha_url" "$digest") || return 1
+    dir="$src"
+
+    local bk
+    bk=$(backup_all)
+    say "Бэкап: $bk"
+
+    if [ -d "$ZAPRET_DIR" ]; then
+        systemctl stop zapret2 >/dev/null 2>&1 || true
+        mv "$ZAPRET_DIR" "$bk/opt-zapret2" || { fail "не удалось отодвинуть старый zapret2"; return 1; }
+    fi
+
+    WAN=$(wan_iface)
+    [ -n "$WAN" ] || { fail "не удалось определить WAN"; return 1; }
+    local wi
+    wi=$(wan_index)
+
+    say "Установка zapret2 $tag..."
+    answers=$(printf 'Y\n2\nN\n1\n3\nY\nN\n1\n%s\nN\n' "$wi")
+    if ! printf '%s' "$answers" | "$dir/install_easy.sh" >>"$LOG" 2>&1; then
+        fail "install_easy.sh завершился с ошибкой, смотри $LOG"
+        return 1
+    fi
+    [ -f "$CONF" ] || { fail "после установки нет $CONF"; return 1; }
+
+    configure_zapret || return 1
+    install_override
+    systemctl restart zapret2
+    sleep 3
+
+    if ! service_active; then
+        fail "zapret2 не запустился"
+        journalctl -u zapret2 -n 30 --no-pager || true
+        return 1
+    fi
+    if ! yt_ok 10; then
+        warn "zapret2 установлен, но YouTube пока не проходит проверку"
+        state_write "$tag" "default" "minimal" "off" "$(date '+%F %T')"
+        return 2
+    fi
+    state_write "$tag" "default" "minimal" "off" "$(date '+%F %T')"
+    ok "zapret2 $tag установлен, YouTube работает"
+    return 0
+}
+
+# ------------------------- strategy scan -------------------------
+
+parse_candidates() {
+    local logfile="$1" out="$2"
+    python3 - "$logfile" >"$out" <<'PY'
+import sys
+lines = open(sys.argv[1], errors="replace").read().splitlines()
+seen = set()
+for i, line in enumerate(lines):
+    marker = "nfqws2 "
+    if marker not in line:
+        continue
+    opts = line.split(marker, 1)[1].strip()
+    if not opts.startswith("--"):
+        continue
+    # AVAILABLE is printed on a following line, usually within 4 lines
+    if any("AVAILABLE" in x for x in lines[i+1:i+5]):
+        if opts not in seen:
+            seen.add(opts)
+            print(opts)
+PY
+}
+
+build_profile_from_opts() {
+    local opts="$1" out="$2"
+    cat > "$out" <<EOF
+--filter-tcp=80 --filter-l7=http <HOSTLIST> --payload=http_req --lua-desync=fake:blob=fake_default_http:tcp_md5 --lua-desync=multisplit:pos=method+2 --new
+--filter-tcp=443 --filter-l7=tls <HOSTLIST> --payload=tls_client_hello $opts
+EOF
+}
+
+do_scan() {
+    [ -d "$ZAPRET_DIR" ] || { fail "zapret2 не установлен"; return 1; }
+    local log="$REPORT_DIR/blockcheck-$(date '+%Y-%m-%d_%H-%M-%S').log"
+    local cand="/tmp/zapret2-candidates.$$"
+    local profile="/tmp/zapret2-profile.$$"
+    local bk scan_timeout scan_level
+    scan_timeout="${SCAN_TIMEOUT:-900}"
+    scan_level="${SCAN_LEVEL:-veryquick}"
+    mkdir -p "$REPORT_DIR"
+    bk=$(backup_all)
+    say "Останавливаю zapret2 и запускаю blockcheck2 (это может занять несколько минут)..."
+    systemctl stop zapret2 >/dev/null 2>&1 || true
+    trap 'systemctl start zapret2 >/dev/null 2>&1 || true' EXIT
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$scan_timeout" env BATCH=1 DOMAINS="youtu.be redirector.googlevideo.com" CURL_CMD=1 \
+            IPVS=4 SKIP_DNSCHECK=1 SKIP_IPBLOCK=1 ENABLE_HTTP3=0 SCANLEVEL="$scan_level" \
+            "$ZAPRET_DIR/blockcheck2.sh" >"$log" 2>&1 || true
+    else
+        env BATCH=1 DOMAINS="youtu.be redirector.googlevideo.com" CURL_CMD=1 \
+            IPVS=4 SKIP_DNSCHECK=1 SKIP_IPBLOCK=1 ENABLE_HTTP3=0 SCANLEVEL="$scan_level" \
+            "$ZAPRET_DIR/blockcheck2.sh" >"$log" 2>&1 || true
+    fi
+    systemctl start zapret2 >/dev/null 2>&1 || true
+    trap - EXIT
+    say "Лог: $log"
+    parse_candidates "$log" "$cand"
+    if [ ! -s "$cand" ]; then
+        fail "рабочие стратегии в логе не найдены"
+        return 1
+    fi
+    say "Найдено кандидатов: $(wc -l < "$cand")"
+    local n=0 opts
+    while IFS= read -r opts; do
+        n=$((n + 1))
+        [ "$n" -gt 6 ] && break
+        say "Проверка кандидата $n..."
+        build_profile_from_opts "$opts" "$profile"
+        if configure_profile_file "$profile" "auto"; then
+            rm -f "$cand" "$profile"
+            return 0
+        fi
+    done < "$cand"
+    rm -f "$cand" "$profile"
+    fail "ни один кандидат не прошёл проверку"
+    return 1
+}
+
+edit_strategy() {
+    local file="$PROFILE_DIR/manual.conf"
+    mkdir -p "$PROFILE_DIR"
+    if [ ! -f "$file" ]; then
+        cat > "$file" <<'EOF'
+--filter-tcp=80 --filter-l7=http <HOSTLIST> --payload=http_req --lua-desync=fake:blob=fake_default_http:tcp_md5 --lua-desync=multisplit:pos=method+2 --new
+--filter-tcp=443 --filter-l7=tls <HOSTLIST> --payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000 --lua-desync=multidisorder:pos=1,midsld
+EOF
+    fi
+    if ! command -v nano >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nano >/dev/null 2>&1 || true
+    fi
+    if command -v nano >/dev/null 2>&1; then
+        nano "$file"
+    else
+        vi "$file"
+    fi
+    configure_profile_file "$file" "manual" || return 1
+}
+
+# ------------------------- status / report -------------------------
+
+status_card() {
+    local v s yt udp sw nftst
+    [ -n "$WAN" ] || WAN=$(wan_iface)
+    if [ -d "$ZAPRET_DIR" ]; then
+        v="$(installed_version)"
+        service_active && s="${C_GREEN}active${C_RESET}" || s="${C_RED}inactive${C_RESET}"
+    else
+        v="не установлен"; s="${C_DIM}—${C_RESET}"
+    fi
+    yt="—"
+    if [ -d "$ZAPRET_DIR" ]; then
+        yt=$(yt_test 5 | awk '/^https:\/\//{print $2}' | tr '\n' ' ')
+    fi
+    udp=$( [ -f "$CONF" ] && grep -q '^NFQWS2_PORTS_UDP=.*443' "$CONF" && echo "on" || echo "off" )
+    sw=$(swapon --show 2>/dev/null | awk 'NR>1{print $3" "$1}' | tr '\n' ' ')
+    [ -n "$sw" ] || sw="нет"
+    nftst=$(systemctl is-enabled nftables 2>/dev/null || true)
+    [ -n "$nftst" ] || nftst="unknown"
+    [ "$nftst" = "disabled" ] || nftst="${C_YELLOW}$nftst${C_RESET}"
+    local hostname_short
+    hostname_short=$(hostname 2>/dev/null | cut -c1-28)
+    card "${C_GREEN}${C_BOLD}ZAPRET2 MANAGER${C_RESET}  ${C_DIM}· v$VERSION${C_RESET}" \
+        "Сервер" "${hostname_short:-—}" \
+        "WAN" "${WAN:-—}" \
+        "Zapret2" "$v" \
+        "Сервис" "$s" \
+        "Стратегия" "$(state_get STRATEGY 2>/dev/null || echo '—')" \
+        "YouTube" "$yt" \
+        "UDP/QUIC" "$udp" \
+        "Swap" "$sw" \
+        "nftables.service" "$nftst"
+}
+
+do_status() {
+    WAN=$(wan_iface)
+    tui_clear
+    status_card
+    say ""
+    if [ -d "$ZAPRET_DIR" ]; then
+        say "Хостлист: $(wc -l < "$HOSTS" 2>/dev/null || echo 0) строк"
+        say "Проверка YouTube:"
+        yt_test 8
+        say ""
+        say "nft-очереди:"
+        nft list table inet zapret2 2>/dev/null | grep -E 'queue|udp' | sed 's/^/  /' || true
+    fi
+}
+
+do_report() {
+    mkdir -p "$REPORT_DIR"
+    local f="$REPORT_DIR/report-$(date '+%Y-%m-%d_%H-%M-%S').txt"
+    {
+        echo "zapret2-manager report $(date)"
+        echo "host: $(hostname 2>/dev/null)"
+        echo "wan: $(wan_iface)"
+        echo
+        check_server 2>&1 || true
+        echo
+        do_status 2>&1 || true
+        echo
+        systemctl cat zapret2 2>/dev/null || true
+        echo
+        cat "$CONF" 2>/dev/null | grep -E '^(FWTYPE|MODE_FILTER|DISABLE_IPV6|IFACE_WAN|NFQWS2_ENABLE|NFQWS2_PORTS_TCP|NFQWS2_PORTS_UDP|FLOWOFFLOAD)=' || true
+    } > "$f"
+    chmod 600 "$f"
+    ok "Отчёт: $f"
+}
+
+# ------------------------- rollback / uninstall -------------------------
+
+rollback_last() {
+    local bk
+    bk=$(ls -1dt "$BACKUP_ROOT"/* 2>/dev/null | head -n1 || true)
+    [ -n "$bk" ] && [ -f "$bk/config" ] || { fail "нет бэкапа конфига"; return 1; }
+    cp -a "$bk/config" "$CONF"
+    [ -f "$bk/zapret-hosts-user.txt" ] && cp -a "$bk/zapret-hosts-user.txt" "$HOSTS"
+    systemctl restart zapret2 >/dev/null 2>&1 || true
+    sleep 2
+    if service_active && yt_ok 8; then
+        state_write "$(installed_version)" "rollback" "minimal" "off" "$(date '+%F %T')"
+        ok "Откат выполнен, YouTube работает"
+    else
+        fail "после отката YouTube не работает"
+        return 1
+    fi
+}
+
+do_uninstall() {
+    confirm "Удалить zapret2 полностью?" "N" || return 0
+    systemctl stop zapret2 >/dev/null 2>&1 || true
+    systemctl disable zapret2 >/dev/null 2>&1 || true
+    rm -f "$DROPIN"
+    rm -f /etc/systemd/system/zapret2.service /usr/lib/systemd/system/zapret2.service /lib/systemd/system/zapret2.service
+    systemctl daemon-reload
+    rm -rf "$ZAPRET_DIR"
+    ok "zapret2 удалён. Бэкапы сохранены в $BACKUP_ROOT"
+}
+
+# ------------------------- menu -------------------------
+
+strategy_menu() {
+    while :; do
+        tui_clear
+        status_card
+        say ""
+        menu_line 1 "Проверить текущую стратегию"
+        menu_line 2 "Подобрать автоматически (blockcheck2)"
+        menu_line 3 "Редактировать вручную (nano)"
+        menu_line 4 "Применить профиль из файла"
+        menu_line 0 "Назад"
+        local c
+        c=$(ask "Выбор" "0")
+        case "$c" in
+            1) yt_test 8; pause ;;
+            2) do_scan; pause ;;
+            3) edit_strategy; pause ;;
+            4)
+                local f
+                f=$(ask "Путь к файлу профиля" "")
+                [ -n "$f" ] && configure_profile_file "$f" "custom" || true
+                pause
+                ;;
+            0) return 0 ;;
+            *) warn "Введите 1–4 или 0" ;;
+        esac
+    done
+}
+
+main_menu() {
+    local c
+    while :; do
+        tui_clear
+        status_card
+        say ""
+        menu_line 1 "Проверить сервер"
+        menu_line 2 "Проверить YouTube"
+        menu_line 3 "Установить / обновить zapret2" primary
+        menu_line 4 "Стратегии"
+        menu_line 5 "Показать статус"
+        menu_line 6 "Отчёт"
+        menu_line 7 "Удалить / откатить" danger
+        menu_line 0 "Выход"
+        c=$(ask "Выбор" "0")
+        case "$c" in
+            1) check_server; pause ;;
+            2) yt_test 10; pause ;;
+            3)
+                if [ -d "$ZAPRET_DIR" ] && yt_ok 6; then
+                    if confirm "YouTube уже доступен. Установить принудительно?" "N"; then
+                        do_install 1
+                    fi
+                else
+                    do_install 0
+                fi
+                pause
+                ;;
+            4) strategy_menu ;;
+            5) do_status; pause ;;
+            6) do_report; pause ;;
+            7)
+                say "  1) Откатить последнюю стратегию"
+                say "  2) Удалить zapret2 полностью"
+                say "  0) Назад"
+                local u
+                u=$(ask "Выбор" "0")
+                case "$u" in
+                    1) rollback_last; pause ;;
+                    2) do_uninstall; pause ;;
+                esac
+                ;;
+            0) exit 0 ;;
+            *) warn "Введите 1–7 или 0" ;;
+        esac
+    done
+}
+
+usage() {
+    cat <<EOF
+zapret2-manager $VERSION
+
+Usage:
+  zapret2-manager.sh                 interactive menu
+  zapret2-manager.sh check           check server, change nothing
+  zapret2-manager.sh test            test YouTube
+  zapret2-manager.sh status          status
+  zapret2-manager.sh install         install/update latest zapret2
+  zapret2-manager.sh install --force install even if YouTube works
+  zapret2-manager.sh scan            blockcheck2 and pick strategy
+  zapret2-manager.sh edit            edit manual strategy in nano
+  zapret2-manager.sh apply FILE      apply profile file
+  zapret2-manager.sh rollback        rollback last config
+  zapret2-manager.sh uninstall       remove zapret2
+  zapret2-manager.sh report          write report
+EOF
+}
+
+# ------------------------- main -------------------------
+
+[ "$TUI" -eq 1 ] && mkdir -p "$REPORT_DIR"
+exec 9>"$LOCK" 2>/dev/null || true
+if command -v flock >/dev/null 2>&1; then
+    flock -n 9 || die "уже запущен другой экземпляр"
+fi
+
+case "${1:-}" in
+    "") main_menu ;;
+    check) check_server ;;
+    test) yt_test 10 ;;
+    status) do_status ;;
+    install)
+        shift || true
+        force=0
+        [ "${1:-}" = "--force" ] && force=1
+        do_install "$force"
+        ;;
+    scan) do_scan ;;
+    edit) edit_strategy ;;
+    apply) shift || true; [ -n "${1:-}" ] || die "укажи файл"; configure_profile_file "$1" "${2:-custom}" ;;
+    rollback) rollback_last ;;
+    uninstall) do_uninstall ;;
+    report) do_report ;;
+    help|--help|-h) usage ;;
+    *) usage; exit 1 ;;
+esac
