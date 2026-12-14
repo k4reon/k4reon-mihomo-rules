@@ -1,6 +1,22 @@
 # zapret2-manager
 
-Скрипт: `scripts/zapret2-manager.sh`.
+Скрипт: [`scripts/zapret2-manager.sh`](https://github.com/k4reon/k4reon-mihomo-rules/blob/main/scripts/zapret2-manager.sh)
+
+Прямая ссылка для скачивания:
+
+```text
+https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/zapret2-manager.sh
+```
+
+Установка на сервер:
+
+```sh
+wget -O /usr/local/sbin/zapret2-manager \
+  https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main/scripts/zapret2-manager.sh
+chmod 700 /usr/local/sbin/zapret2-manager
+ln -sf /usr/local/sbin/zapret2-manager /usr/local/sbin/zapret2
+zapret2
+```
 
 Назначение: обход DPI для **YouTube** на VPS с Ubuntu/Debian.
 Другие сервисы не настраиваются.
