@@ -100,20 +100,130 @@ card() {
     printf '%s╰%s╯%s\n' "$C_GREEN" "$hr" "$C_RESET"
 }
 
-menu_line() {
-    local num="$1" label="$2" style="${3:-}"
-    case "$style" in
-        primary) printf '  %s%2s.%s %s%s%s\n' "$C_GREEN" "$num" "$C_RESET" "$C_BOLD" "$label" "$C_RESET" ;;
-        danger)  printf '  %s%2s.%s %s%s%s\n' "$C_RED" "$num" "$C_RESET" "$C_RED" "$label" "$C_RESET" ;;
-        *)       printf '  %s%2s.%s %s\n' "$C_BLUE" "$num" "$C_RESET" "$label" ;;
-    esac
+_TUI_KEYS=()
+_TUI_LABELS=()
+_TUI_STYLES=()
+_TUI_FOOTER=()
+
+tui_menu_reset() {
+    _TUI_KEYS=(); _TUI_LABELS=(); _TUI_STYLES=(); _TUI_FOOTER=()
+}
+tui_menu_add() {
+    _TUI_KEYS+=("$1"); _TUI_LABELS+=("$2"); _TUI_STYLES+=("${3:-}")
+}
+tui_menu_gap() {
+    _TUI_KEYS+=(""); _TUI_LABELS+=(""); _TUI_STYLES+=("gap")
+}
+tui_menu_footer() {
+    _TUI_FOOTER+=("$1")
 }
 
-menu_footer() {
-    printf '\n'
-    printf '  %sномер пункта · Enter — выбрать%s\n' "$C_DIM" "$C_RESET"
-    printf '  %sБыстрый запуск: zapret2 доступен из любой точки системы%s\n' "$C_DIM" "$C_RESET"
-    printf '  %sДокументация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md%s\n' "$C_DIM" "$C_RESET"
+_tui_next() {
+    local i="$1" dir="$2" n=${#_TUI_KEYS[@]} step
+    for ((step = 0; step < n; step++)); do
+        i=$(( (i + dir + n) % n ))
+        [ "${_TUI_STYLES[$i]}" != "gap" ] && { echo "$i"; return; }
+    done
+    echo "$1"
+}
+
+_tui_index_of() {
+    local i
+    for ((i = 0; i < ${#_TUI_KEYS[@]}; i++)); do
+        if [ "${_TUI_STYLES[$i]}" != "gap" ] && [ "${_TUI_KEYS[$i]}" = "$1" ]; then
+            echo "$i"; return 0
+        fi
+    done
+    return 1
+}
+
+_tui_draw_menu() {
+    local sel="$1" i n=${#_TUI_KEYS[@]} key label style line
+    for ((i = 0; i < n; i++)); do
+        key="${_TUI_KEYS[$i]}"; label="${_TUI_LABELS[$i]}"; style="${_TUI_STYLES[$i]}"
+        if [ "$style" = "gap" ]; then
+            printf '\n'; continue
+        fi
+        if [ "$i" = "$sel" ]; then
+            if [ "$style" = "danger" ]; then
+                printf '\033[41;97m › %2s. %s \033[0m\n' "$key" "$label"
+            else
+                printf '\033[42;30m › %2s. %s \033[0m\n' "$key" "$label"
+            fi
+        else
+            case "$style" in
+                primary) printf '   %s%2s.%s %s%s%s\n' "$C_GREEN" "$key" "$C_RESET" "$C_BOLD" "$label" "$C_RESET" ;;
+                danger)  printf '   %s%2s.%s %s\n' "$C_RED" "$key" "$C_RESET" "$label" ;;
+                *)       printf '   %s%2s.%s %s\n' "$C_BLUE" "$key" "$C_RESET" "$label" ;;
+            esac
+        fi
+    done
+    printf '\n  %s↑/↓ или номер пункта · Enter — выбрать%s\n' "$C_DIM" "$C_RESET"
+    for line in "${_TUI_FOOTER[@]}"; do
+        printf '  %s%s%s\n' "$C_DIM" "$line" "$C_RESET"
+    done
+}
+
+tui_menu_choose() {
+    local __var="$1" init="${2:-1}" n=${#_TUI_KEYS[@]} i sel=0 key rest typed=""
+    if [ "$TUI" -eq 0 ] || [ ! -t 0 ] || [ ! -t 1 ]; then
+        for ((i = 0; i < n; i++)); do
+            [ "${_TUI_STYLES[$i]}" = "gap" ] && { echo ""; continue; }
+            printf '  %2s. %s\n' "${_TUI_KEYS[$i]}" "${_TUI_LABELS[$i]}"
+        done
+        printf '\n  ↑/↓ или номер пункта · Enter — выбрать\n'
+        for line in "${_TUI_FOOTER[@]}"; do printf '  %s\n' "$line"; done
+        printf '\n'
+        read -r key || key=""
+        printf -v "$__var" '%s' "$key"
+        return 0
+    fi
+
+    if i=$(_tui_index_of "$init"); then sel=$i; elif [ "${_TUI_STYLES[0]:-}" = "gap" ]; then sel=$(_tui_next 0 1); fi
+    local drawn=0
+    printf '\e[?25l'
+    trap 'printf "\e[?25h"; exit 130' INT TERM
+    while :; do
+        if [ "$drawn" -gt 0 ]; then printf '\e[%dA' "$drawn"; fi
+        _tui_draw_menu "$sel"
+        drawn=$((n + 2 + ${#_TUI_FOOTER[@]}))
+        IFS= read -rsn1 key || key=""
+        case "$key" in
+            $'\e')
+                rest=""
+                IFS= read -rsn2 -t 0.05 rest || true
+                case "$rest" in
+                    '[A'|'OA') sel=$(_tui_next "$sel" -1) ;;
+                    '[B'|'OB') sel=$(_tui_next "$sel" 1) ;;
+                    '[H'|'OH') sel=$(_tui_next -1 1) ;;
+                    '[F'|'OF') sel=$(_tui_next "$n" -1) ;;
+                    '')
+                        if i=$(_tui_index_of "0"); then sel=$i; break; fi
+                        ;;
+                esac
+                typed=""
+                ;;
+            k) sel=$(_tui_next "$sel" -1); typed="" ;;
+            j) sel=$(_tui_next "$sel" 1); typed="" ;;
+            q|Q)
+                if i=$(_tui_index_of "0"); then sel=$i; break; fi
+                ;;
+            '')
+                if [ -n "$typed" ] && i=$(_tui_index_of "$typed"); then sel=$i; fi
+                break
+                ;;
+            [0-9])
+                typed+="$key"
+                if i=$(_tui_index_of "$typed"); then sel=$i; fi
+                ;;
+            *)
+                ;;
+        esac
+    done
+    printf '\e[?25h'
+    trap - INT TERM
+    printf -v "$__var" '%s' "${_TUI_KEYS[$sel]}"
+    return 0
 }
 
 # ------------------------- helpers -------------------------
@@ -712,18 +822,20 @@ do_uninstall() {
 # ------------------------- menu -------------------------
 
 strategy_menu() {
+    local c
     while :; do
         tui_clear
         status_card
         say ""
-        menu_line 1 "Проверить текущую стратегию"
-        menu_line 2 "Подобрать автоматически (blockcheck2)"
-        menu_line 3 "Редактировать вручную (nano)"
-        menu_line 4 "Применить профиль из файла"
-        menu_line 0 "Назад"
-        menu_footer
-        local c
-        c=$(ask "Выбор" "0")
+        tui_menu_reset
+        tui_menu_add 1 "Проверить текущую стратегию"
+        tui_menu_add 2 "Подобрать автоматически (blockcheck2)"
+        tui_menu_add 3 "Редактировать вручную (nano)"
+        tui_menu_add 4 "Применить профиль из файла"
+        tui_menu_add 0 "Назад"
+        tui_menu_footer "Быстрый запуск: zapret2 доступен из любой точки системы"
+        tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
+        tui_menu_choose c 1
         case "$c" in
             1) yt_test 8; pause ;;
             2) do_scan; pause ;;
@@ -735,7 +847,6 @@ strategy_menu() {
                 pause
                 ;;
             0) return 0 ;;
-            *) warn "Введите 1–4 или 0" ;;
         esac
     done
 }
@@ -746,16 +857,18 @@ main_menu() {
         tui_clear
         status_card
         say ""
-        menu_line 1 "Проверить сервер"
-        menu_line 2 "Проверить YouTube"
-        menu_line 3 "Установить / обновить zapret2" primary
-        menu_line 4 "Стратегии"
-        menu_line 5 "Показать статус"
-        menu_line 6 "Отчёт"
-        menu_line 7 "Удалить / откатить" danger
-        menu_line 0 "Выход"
-        menu_footer
-        c=$(ask "Выбор" "0")
+        tui_menu_reset
+        tui_menu_add 1 "Проверить сервер"
+        tui_menu_add 2 "Проверить YouTube"
+        tui_menu_add 3 "Установить / обновить zapret2" primary
+        tui_menu_add 4 "Стратегии"
+        tui_menu_add 5 "Показать статус"
+        tui_menu_add 6 "Отчёт"
+        tui_menu_add 7 "Удалить / откатить" danger
+        tui_menu_add 0 "Выход"
+        tui_menu_footer "Быстрый запуск: zapret2 доступен из любой точки системы"
+        tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
+        tui_menu_choose c 1
         case "$c" in
             1) check_server; pause ;;
             2) yt_test 10; pause ;;
@@ -773,18 +886,23 @@ main_menu() {
             5) do_status; pause ;;
             6) do_report; pause ;;
             7)
-                say "  1) Откатить последнюю стратегию"
-                say "  2) Удалить zapret2 полностью"
-                say "  0) Назад"
                 local u
-                u=$(ask "Выбор" "0")
+                tui_clear
+                status_card
+                say ""
+                tui_menu_reset
+                tui_menu_add 1 "Откатить последнюю стратегию"
+                tui_menu_add 2 "Удалить zapret2 полностью" danger
+                tui_menu_add 0 "Назад"
+                tui_menu_footer "Быстрый запуск: zapret2 доступен из любой точки системы"
+                tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
+                tui_menu_choose u 1
                 case "$u" in
                     1) rollback_last; pause ;;
                     2) do_uninstall; pause ;;
                 esac
                 ;;
             0) exit 0 ;;
-            *) warn "Введите 1–7 или 0" ;;
         esac
     done
 }
