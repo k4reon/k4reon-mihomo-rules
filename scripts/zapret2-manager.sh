@@ -247,10 +247,18 @@ wan_index() {
 }
 
 installed_version() {
-    [ -f "$STATE_FILE" ] || { printf 'unknown'; return; }
-    # shellcheck disable=SC1090
-    . "$STATE_FILE" 2>/dev/null || true
-    printf '%s' "${INSTALLED_VERSION:-unknown}"
+    if [ -f "$STATE_FILE" ]; then
+        # shellcheck disable=SC1090
+        . "$STATE_FILE" 2>/dev/null || true
+        printf '%s' "${INSTALLED_VERSION:-unknown}"
+        return
+    fi
+    if [ -x "$ZAPRET_DIR/nfq2/nfqws2" ]; then
+        local v
+        v=$("$ZAPRET_DIR/nfq2/nfqws2" --version 2>/dev/null | sed -n 's/.* \(v[0-9][^ ]*\).*/\1/p' | head -n1)
+        [ -n "$v" ] && { printf '%s' "$v"; return; }
+    fi
+    printf 'unknown'
 }
 
 state_get() {
@@ -930,7 +938,7 @@ strategy_menu() {
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
         tui_menu_choose c 1
         case "$c" in
-            1) yt_test 8; pause ;;
+            1) tui_clear; yt_test 8; pause ;;
             2) do_scan; pause ;;
             3) edit_strategy; pause ;;
             4)
@@ -964,8 +972,8 @@ main_menu() {
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
         tui_menu_choose c 1
         case "$c" in
-            1) check_server; pause ;;
-            2) yt_test 10; pause ;;
+            1) tui_clear; check_server; pause ;;
+            2) tui_clear; yt_test 10; pause ;;
             3)
                 if [ -d "$ZAPRET_DIR" ] && yt_ok 6; then
                     if confirm "YouTube уже доступен. Установить принудительно?" "N"; then
@@ -979,7 +987,7 @@ main_menu() {
             4) strategy_menu ;;
             5) do_status; pause ;;
             6) swap_menu ;;
-            7) do_report; pause ;;
+            7) tui_clear; do_report; pause ;;
             8)
                 local u
                 tui_clear
