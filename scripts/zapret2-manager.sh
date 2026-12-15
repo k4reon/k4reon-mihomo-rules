@@ -282,16 +282,44 @@ EOF
 }
 
 yt_test() {
-    local max="${1:-10}" url code failed=0
-    for url in \
-        "https://www.youtube.com" \
-        "https://youtu.be/dQw4w9WgXcQ" \
-        "https://redirector.googlevideo.com"; do
-        code=$(curl -4I -Ss -A Mozilla --max-time "$max" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)
-        [ -n "$code" ] || code="000"
-        [ "$code" = "000" ] && failed=1
-        printf '%-38s %s\n' "$url" "$code"
+    local max="${1:-10}" failed=0 i url code line
+    local -a urls=(
+        "https://www.youtube.com"
+        "https://youtu.be/dQw4w9WgXcQ"
+        "https://redirector.googlevideo.com"
+    )
+    local -a pids=()
+    local tmpd
+    tmpd=$(mktemp -d 2>/dev/null || true)
+    if [ -z "$tmpd" ]; then
+        tmpd="/tmp/zapret2-yt.$$"
+        mkdir -p "$tmpd" 2>/dev/null || true
+    fi
+    for i in "${!urls[@]}"; do
+        url="${urls[$i]}"
+        (
+            code=$(curl -4I -Ss -A Mozilla --connect-timeout 4 --max-time "$max" \
+                -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)
+            [ -n "$code" ] || code="000"
+            printf '%-38s %s\n' "$url" "$code" > "$tmpd/$i" 2>/dev/null || true
+        ) &
+        pids+=("$!")
     done
+    for i in "${pids[@]}"; do
+        wait "$i" 2>/dev/null || true
+    done
+    for i in "${!urls[@]}"; do
+        if [ -f "$tmpd/$i" ]; then
+            line=$(cat "$tmpd/$i" 2>/dev/null || true)
+            printf '%s\n' "$line"
+            code="${line##* }"
+            [ "$code" = "000" ] && failed=1
+        else
+            printf '%-38s %s\n' "${urls[$i]}" "000"
+            failed=1
+        fi
+    done
+    rm -rf "$tmpd" 2>/dev/null || true
     return "$failed"
 }
 
@@ -940,7 +968,7 @@ strategy_menu() {
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
         tui_menu_choose c 1
         case "$c" in
-            1) tui_clear; yt_test 8; pause ;;
+            1) tui_clear; say "Проверка YouTube (IPv4, таймаут до 8 с)..."; say ""; yt_test 8; pause ;;
             2) do_scan; pause ;;
             3) edit_strategy; pause ;;
             4)
@@ -975,7 +1003,20 @@ main_menu() {
         tui_menu_choose c 1
         case "$c" in
             1) tui_clear; check_server; pause ;;
-            2) tui_clear; yt_test 10; pause ;;
+            2)
+                tui_clear
+                if [ -d "$ZAPRET_DIR" ]; then
+                    say "Проверка YouTube (IPv4, таймаут до 8 с)..."
+                    say ""
+                    yt_test 8
+                else
+                    warn "zapret2 не установлен — проверяю YouTube напрямую, без обхода DPI"
+                    say "Проверка YouTube (IPv4, таймаут до 5 с)..."
+                    say ""
+                    yt_test 5
+                fi
+                pause
+                ;;
             3)
                 if [ -d "$ZAPRET_DIR" ] && yt_ok 6; then
                     if confirm "YouTube уже доступен. Установить принудительно?" "N"; then
@@ -1061,7 +1102,10 @@ fi
 case "${1:-}" in
     "") main_menu ;;
     check) check_server ;;
-    test) yt_test 10 ;;
+    test)
+        say "Проверка YouTube (IPv4, таймаут до 10 с)..."
+        yt_test 10
+        ;;
     status) do_status ;;
     install)
         shift || true
