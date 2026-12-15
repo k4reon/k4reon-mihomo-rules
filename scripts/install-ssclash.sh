@@ -107,10 +107,14 @@ SS4_IPK="luci-app-ssclash_4.7.1-r1_all.ipk"
 SS4_APK_SHA="e8d4f416654792e7541442eb91b751c38d534448301e0c8706bf6f5c6d18074d"
 SS4_IPK_SHA="b61c19cd752013208e50107359ad782560b46e554045985e7a2cc3e0182d11f5"
 
-CORE_DEFAULT="v1.19.34"
+CORE_DEFAULT="v1.19.35"
+CORE_DEFAULT_SHA="c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94"
+CORE_LATEST="$CORE_DEFAULT"
+CORE_LATEST_SHA="$CORE_DEFAULT_SHA"
+CORE_VERSION_CHECKED=0
 CORE_VER="$CORE_DEFAULT"
-CORE_FILE="mihomo-linux-arm64-v1.19.34.gz"
-CORE_SHA="daaf78a6240a282cdfd75bcbf98fe321f6bd52765cc29e79f344191198f0b50f"
+CORE_FILE="mihomo-linux-arm64-$CORE_VER.gz"
+CORE_SHA="$CORE_DEFAULT_SHA"
 
 REPO="https://github.com/k4reon/k4reon-mihomo-rules"
 RAW_BASE="https://raw.githubusercontent.com/k4reon/k4reon-mihomo-rules/main"
@@ -387,23 +391,123 @@ core_version() {
     "$CLASH_BIN" -v 2>/dev/null | grep -o 'v[0-9][0-9.]*' | head -n1
 }
 
+core_sha_for_version() {
+    case "$1" in
+        v1.19.24) printf '%s' "6d4a278e7ace1016f23d7245f6f8911f6f7a4adfba2095704473d937e1911840" ;;
+        v1.19.25) printf '%s' "0d2f19c4bf30121feff4ca51a1a5ddd7837ee1f9faaf930ca83533bca51e8b34" ;;
+        v1.19.30) printf '%s' "58896873736d28628f66de3677c8654fa0f180662523148e136cff4f6e890069" ;;
+        v1.19.31) printf '%s' "9e0f11afbf38426b8bd88fdc594678f8161c57eccb4e1b77acb12b493904f1d4" ;;
+        v1.19.34) printf '%s' "daaf78a6240a282cdfd75bcbf98fe321f6bd52765cc29e79f344191198f0b50f" ;;
+        v1.19.35) printf '%s' "$CORE_DEFAULT_SHA" ;;
+        *) return 1 ;;
+    esac
+}
+
+set_core_meta() {
+    CORE_VER="$1"
+    CORE_SHA="$2"
+    CORE_FILE="mihomo-linux-arm64-$CORE_VER.gz"
+    CORE_BASE="https://github.com/MetaCubeX/mihomo/releases/download/$CORE_VER"
+}
+
+use_latest_core() {
+    if [ -n "$CORE_SELECT" ]; then
+        set_core "$CORE_SELECT"
+        return 0
+    fi
+    resolve_core_version
+    set_core_meta "$CORE_LATEST" "$CORE_LATEST_SHA"
+}
+
+resolve_core_version() {
+    # Последняя версия ядра Mihomo: берём tag из releases/latest.
+    # SHA-256 для известных версий зашит в скрипт; для новых версий —
+    # digest файла mihomo-linux-arm64-vX.Y.Z.gz из GitHub API.
+    [ "$CORE_VERSION_CHECKED" -eq 1 ] && return 0
+    CORE_VERSION_CHECKED=1
+
+    latest=""
+    if command -v curl >/dev/null 2>&1; then
+        final="$(curl -sIL --connect-timeout 5 --max-time 10 \
+            -o /dev/null -w '%{url_effective}' \
+            https://github.com/MetaCubeX/mihomo/releases/latest 2>/dev/null)" || final=""
+        case "$final" in
+            */tag/v[0-9]*) latest="${final##*/tag/}" ;;
+        esac
+    fi
+
+    meta=""
+    meta_flat=""
+    if [ -z "$latest" ]; then
+        meta="$(fetch_meta https://api.github.com/repos/MetaCubeX/mihomo/releases/latest)" || meta=""
+        if [ -n "$meta" ]; then
+            # GitHub API отдаёт JSON с пробелами/переносами (или компактно);
+            # убираем пробелы, чтобы разбор не зависел от форматирования.
+            meta_flat="$(printf '%s' "$meta" | tr -d ' \t\r\n')"
+            latest="$(printf '%s' "$meta_flat" | tr ',{}' '\n\n\n' \
+                | sed -n 's/^"tag_name":"\([^"]*\)"$/\1/p' | head -n1)"
+            case "$latest" in
+                v[0-9]*) ;;
+                *) latest="" ;;
+            esac
+        fi
+    fi
+
+    case "$latest" in
+        v[0-9]*) ;;
+        *)
+            say "  не удалось проверить последнюю версию ядра Mihomo — использую $CORE_DEFAULT"
+            return 0
+            ;;
+    esac
+
+    sha="$(core_sha_for_version "$latest" || true)"
+    if [ -z "$sha" ]; then
+        if [ -z "$meta" ]; then
+            meta="$(fetch_meta https://api.github.com/repos/MetaCubeX/mihomo/releases/latest)" || meta=""
+        fi
+        asset="mihomo-linux-arm64-$latest.gz"
+        if [ -n "$meta" ]; then
+            [ -n "$meta_flat" ] || meta_flat="$(printf '%s' "$meta" | tr -d ' \t\r\n')"
+            sha="$(printf '%s' "$meta_flat" | tr ',{}' '\n\n\n' \
+                | awk -v name="\"name\":\"$asset\"" '
+                    $0 == name { found=1; next }
+                    found && /"digest":/ {
+                        s=$0
+                        sub(/.*"sha256:/, "", s)
+                        sub(/".*/, "", s)
+                        print s
+                        exit
+                    }')"
+        fi
+    fi
+
+    if [ -n "$sha" ] && [ "${#sha}" -eq 64 ]; then
+        case "$sha" in
+            *[!0-9a-f]*) sha="" ;;
+        esac
+    else
+        sha=""
+    fi
+
+    if [ -z "$sha" ]; then
+        say "  не удалось проверить SHA-256 ядра $latest — использую $CORE_DEFAULT"
+        return 0
+    fi
+
+    CORE_LATEST="$latest"
+    CORE_LATEST_SHA="$sha"
+    return 0
+}
+
 set_core() {
     ver="$1"
     case "$ver" in
         v*) ;;
         *)  ver="v$ver" ;;
     esac
-    case "$ver" in
-        v1.19.24) CORE_SHA="6d4a278e7ace1016f23d7245f6f8911f6f7a4adfba2095704473d937e1911840" ;;
-        v1.19.25) CORE_SHA="0d2f19c4bf30121feff4ca51a1a5ddd7837ee1f9faaf930ca83533bca51e8b34" ;;
-        v1.19.30) CORE_SHA="58896873736d28628f66de3677c8654fa0f180662523148e136cff4f6e890069" ;;
-        v1.19.31) CORE_SHA="9e0f11afbf38426b8bd88fdc594678f8161c57eccb4e1b77acb12b493904f1d4" ;;
-        v1.19.34) CORE_SHA="daaf78a6240a282cdfd75bcbf98fe321f6bd52765cc29e79f344191198f0b50f" ;;
-        *) die "неизвестная версия ядра: $ver" ;;
-    esac
-    CORE_VER="$ver"
-    CORE_FILE="mihomo-linux-arm64-$ver.gz"
-    CORE_BASE="https://github.com/MetaCubeX/mihomo/releases/download/$ver"
+    sha="$(core_sha_for_version "$ver")" || die "неизвестная версия ядра: $ver"
+    set_core_meta "$ver" "$sha"
 }
 
 choose_core() {
@@ -411,13 +515,15 @@ choose_core() {
         set_core "$CORE_SELECT"
         return 0
     fi
+    resolve_core_version
     say ""
     say "Выберите ядро Mihomo:"
     say "  1) v1.19.24 — 31,9 МБ (база, без Tailscale/OpenVPN/ZeroTier/EasyTier)"
     say "  2) v1.19.25 — 41,1 МБ (+ Tailscale, OpenVPN, GOST)"
     say "  3) v1.19.30 — 44,4 МБ (+ ZeroTier, AmneziaWG)"
     say "  4) v1.19.31 — 54,6 МБ (+ EasyTier)"
-    say "  5) v1.19.34 — 54,7 МБ (последняя)"
+    say "  5) v1.19.34 — 54,7 МБ"
+    say "  6) $CORE_LATEST — последняя"
     say "  0) Отмена"
     printf 'Выбор: '
     read c
@@ -427,6 +533,7 @@ choose_core() {
         3) set_core v1.19.30 ;;
         4) set_core v1.19.31 ;;
         5) set_core v1.19.34 ;;
+        6) set_core_meta "$CORE_LATEST" "$CORE_LATEST_SHA" ;;
         *) say "Отменено."; return 1 ;;
     esac
     say "  выбрано: $CORE_VER"
@@ -1882,9 +1989,12 @@ if [ -n "$VARIANT" ]; then
     if [ "$VARIANT" = "go" ]; then
         if [ "$MODE" = "core" ] && [ -n "$CORE_SELECT" ]; then
             choose_core || exit 1
+        elif [ "$MODE" != "client" ] && [ "$MODE" != "client-update" ]; then
+            use_latest_core
         fi
         install_go "$MODE"; exit $?
     else
+        use_latest_core
         install_ss4 "$MODE"; exit $?
     fi
 fi
@@ -1936,6 +2046,8 @@ while :; do
         *)     say "Введите 1, 2, 3 или 0." ;;
     esac
 done
+
+use_latest_core
 
 if [ "$run_go_menu" = "1" ]; then
     resolve_go_version
@@ -2022,7 +2134,7 @@ if [ "$run_go_menu" = "1" ]; then
                         install_go core
                     fi
                     # выбор версии разовый: дальше «целевая» — последняя
-                    set_core "$CORE_DEFAULT"
+                    use_latest_core
                 fi
                 ;;
             5)
@@ -2033,7 +2145,7 @@ if [ "$run_go_menu" = "1" ]; then
                     else
                         # «Обновить ядро» всегда целится в последнюю версию,
                         # независимо от того, что выбирали в пункте 4.
-                        set_core "$CORE_DEFAULT"
+                        use_latest_core
                         if [ "$cv" = "$CORE_VER" ]; then
                             say "Ядро Mihomo $CORE_VER (последнее) уже установлено — обновление не требуется."
                             if [ "$DRY_RUN" -eq 0 ] && ask_yes "Переустановить ядро принудительно?"; then
@@ -2059,10 +2171,10 @@ if [ "$run_go_menu" = "1" ]; then
                     if [ -z "$cv" ]; then
                         if choose_core; then
                             install_go core
-                            set_core "$CORE_DEFAULT"
+                            use_latest_core
                         fi
                     else
-                        set_core "$CORE_DEFAULT"
+                        use_latest_core
                         say "Обновление ядра UPX: $cv → $CORE_VER"
                         install_go core
                     fi
