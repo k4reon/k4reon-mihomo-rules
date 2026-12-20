@@ -2,7 +2,6 @@
 +.004430.xyz
 +.0123456789nonexistent.com
 +.0205.uptm.ch
-+.021912.xyz
 +.0d.kebhana.mx
 +.0day.ro
 +.0second.com
@@ -44,7 +43,6 @@
 +.1movies.is
 +.1movies.nl
 +.1nd.hu
-+.1ptba.com
 +.247pirate.org
 +.247prox.link
 +.247proxydl.org
@@ -53,7 +51,6 @@
 +.2kandy.com
 +.2piratebay.org
 +.2torrentz.net
-+.2xfree.org
 +.321n.net
 +.36dm.com
 +.3rt.tace.ru
@@ -63,13 +60,11 @@
 +.480mkv.com
 +.4anime.to
 +.4torrent.games
-+.52pt.site
 +.54new.com
 +.5mins.shop
 +.5movies.to
 +.5rt.tace.ru
 +.61626c.net
-+.6ahddutb1ucc3cp.ru
 +.720pstream.me
 +.7tor.org
 +.7torrents.cc
@@ -115,7 +110,6 @@
 +.agusiq-torrents.pl
 +.ahashare.com
 +.ahoytpb.art
-+.aidoru-online.me
 +.aiosearch.com
 +.akiba-online.com
 +.akutenshi-fansubs.edwardk.info
@@ -195,7 +189,6 @@
 +.animet.ru
 +.animetoon.org
 +.animetorrents.com
-+.animetorrents.me
 +.animetosho.org
 +.animetracker.ath.cx
 +.animetsuki.ath.cx
@@ -208,7 +201,6 @@
 +.anisearch.ru
 +.ankeschwarz.net
 +.announce.augrains.com
-+.anthelion.me
 +.antsmarching.org
 +.anvilofsound.com
 +.api.bitumconference.ru
@@ -238,7 +230,6 @@
 +.artofmisdirection.com
 +.aruacfilmes.com.br
 +.asger.xyz
-+.asiancinema.me
 +.asiandvdclub.org
 +.asiatorrent.giize.com
 +.asiatorrents.com
@@ -246,7 +237,6 @@
 +.assasin-torrents.co.uk
 +.atomico-torrent.com
 +.atrack-asia-s1.114913.xyz
-+.audiences.me
 +.audiobit.ru
 +.audiobookbay.is
 +.audiobookbay.la
@@ -271,9 +261,7 @@
 +.avatar-bg.org
 +.avatar1966.homelinux.net
 +.avetorrents.com
-+.avgv.cc
 +.avistaz.com
-+.avistaz.to
 +.avxhome.unblocked.llc
 +.awaken-ur-dreams.com
 +.awesome-hd.com
@@ -304,7 +292,6 @@
 +.balkan-torrent.net
 +.balkanelite.org
 +.baltracker.net
-+.banananetwork.qzz.io
 +.bandari.org
 +.bandito.byterunner.io
 +.bangbangtorrents.no-ip.info
@@ -329,7 +316,6 @@
 +.beatrice-raws.org
 +.bedrock-torrents.info
 +.beemp3.unblocked.llc
-+.beitai.pt
 +.beload.hu
 +.bemaniso.ws
 +.bemusic.hu
@@ -346,7 +332,6 @@
 +.betamaxbits.uk.to
 +.bewildandout.org
 +.beyaztorrent.com
-+.beyond-hd.me
 +.beyondhd.xyz
 +.bg-torrents.org
 +.biberona.com
@@ -469,7 +454,6 @@
 +.blues-brothers.biz
 +.bluetorrent.hu
 +.bluetpb.club
-+.blutopia.cc
 +.blutopia.xyz
 +.bms-hosxp.com
 +.bmtorrents.net
@@ -513,7 +497,6 @@
 +.bt.arcadefire.net
 +.bt.base0.net
 +.bt.bontal.net
-+.bt.byr.cn
 +.bt.cosxcos.com
 +.bt.davka.info
 +.bt.dvdquorum.es
@@ -530,7 +513,6 @@
 +.bt.mindwerks.net
 +.bt.moviehub.info
 +.bt.nanashi-fansubs.com
-+.bt.neu6.edu.cn
 +.bt.okmp3.ru
 +.bt.orzx.im
 +.bt.ourdisc.net
@@ -586,7 +568,6 @@
 +.btsay.org
 +.btscene.com
 +.btscene.unblocked.llc
-+.btschool.club
 +.btshoufa.net
 +.btsite.eu
 +.btsound.net
@@ -601,8 +582,6 @@
 +.bushtorrent.com
 +.bvarf.tracker.sh
 +.bwtorrents.com
-+.bwtorrents.tv
-+.byr.pt
 +.bytecollectors.com
 +.byteem.net
 +.bytelist.org
@@ -633,12 +612,10 @@
 +.celtikmt2.altervista.org
 +.central-torrent.eu
 +.centraltracker.org
-+.cerf.cs.umd.edu
 +.cfhtracker.info
 +.cgpeers.com
 +.chanchan.uchuu.co.uk
 +.chaos-wasteland.dyndns.org
-+.chdbits.co
 +.chdbits.org
 +.chdtv.net
 +.cheggit.net
@@ -665,13 +642,11 @@
 +.cinebloom.com
 +.cinecalidad.is
 +.cinecalidad.to
-+.cinemageddon.net
 +.cinemageddon.org
 +.cinemamovies.pl
 +.cinemanija.com
 +.cinemastore.hu
 +.cinematik.net
-+.cinemaz.to
 +.cinenews.info
 +.city9x.com
 +.citybit.ro
@@ -679,7 +654,6 @@
 +.civilization-site.hu
 +.cixxo.ch
 +.classicdvd.mine.nu
-+.classix-unlimited.co.uk
 +.clonebits.org
 +.club-mst3k.com
 +.cmovieshd.bz
@@ -708,7 +682,6 @@
 +.comictorrent.net
 +.commonbits.org
 +.concen.org
-+.concertos.live
 +.concerttrader.com
 +.connection.lt
 +.conspiracycentral.net
@@ -730,7 +703,6 @@
 +.crazysaloon.com
 +.crazytorrent.eu
 +.creative-bits.org
-+.creditracker.net
 +.crete-tracker.com
 +.crickfree.org
 +.crnaberza.com
@@ -810,7 +782,6 @@
 +.dht.transmissionbt.com
 +.diablotorrent.hu
 +.diamondsrooms.com
-+.dicmusic.club
 +.dididave.com
 +.digbt.org
 +.diggnation.org
@@ -821,7 +792,6 @@
 +.dij-entertainments.co.uk
 +.dimeadozen.org
 +.dirtytorrents.com
-+.discfan.net
 +.discord.heihachi.pw
 +.discover.curiousfacts.blog
 +.divx38.boardu.org
@@ -879,13 +849,11 @@
 +.dvdseed.org
 +.dvdtreasure.eu
 +.dwatchseries.to
-+.dxdhd.com
 +.dynamic-fun.com
 +.dynamic-universe.com
 +.dyxz.org
 +.e-torrent.net
 +.eagletorrents.net
-+.eastgame.org
 +.ebookee.unblocked.llc
 +.ebookshare.net
 +.ebooksshares.org
@@ -915,7 +883,6 @@
 +.emotorrents.net
 +.empire-cinema.org
 +.empire-of-torrents.net
-+.empornium.me
 +.empornium.us
 +.emtrek.org
 +.energy-torrent.com
@@ -926,7 +893,6 @@
 +.erotixxx.net
 +.error.gs
 +.estrenoslatinos.com
-+.et8.org
 +.ethor.net
 +.etorrentsmexico.com
 +.ettv.be
@@ -955,7 +921,6 @@
 +.exitorrent.eu
 +.exitorrent.org
 +.exodus.desync.com
-+.exoticaz.to
 +.explodie.org
 +.ext.to
 +.extorrents.ru
@@ -1118,7 +1083,6 @@
 +.fyber.org
 +.g-torrent.waw.pl
 +.g.e-hentai.org
-+.gainbound.net
 +.galacticcentral.org
 +.gamato.info
 +.game-files.net
@@ -1151,7 +1115,6 @@
 +.gerusama.fansub-torrents.com
 +.get.geo.opera.com
 +.getdstudio.cc
-+.gfxpeers.net
 +.gfxxtra.unblocked.llc
 +.ghost-city.biz
 +.gigatorrents.ws
@@ -1215,11 +1178,7 @@
 +.hd.club.tw
 +.hd001.org
 +.hd4.xyz
-+.hd4fans.org
 +.hdahoy.org
-+.hdarea.co
-+.hdatmos.club
-+.hdbd.us
 +.hdbits.cn
 +.hdbits.org
 +.hdbt.pl
@@ -1227,15 +1186,11 @@
 +.hdcenter.ath.cx
 +.hdcenter.biz
 +.hdchina.org
-+.hdcity.city
 +.hdcity.org
 +.hdclub.com.ua
-+.hddolby.com
 +.hddown.com
 +.hdencode.com
 +.hdf.world
-+.hdfans.org
-+.hdhome.org
 +.hdm.to
 +.hdmay.org
 +.hdme.eu
@@ -1243,26 +1198,19 @@
 +.hdmonkey.org
 +.hdonline.eu
 +.hdonline.unblocked.llc
-+.hdpost.top
 +.hdpre.ath.cx
 +.hdreactor.info
 +.hdreactor.org
 +.hdroad.org
-+.hdroute.org
-+.hdsky.me
 +.hdsource.biz
 +.hdstar.org
-+.hdstreet.club
-+.hdtime.org
 +.hdtorrent.net
 +.hdtorrents.it
 +.hdtporno.org
 +.hdtracker.ru
 +.hdtracker.su
 +.hdtv-club.net
-+.hdupt.com
 +.hdvnbits.org
-+.hdzone.me
 +.heartofmadness.com
 +.heavens-above.biz
 +.heavensource.org
@@ -1278,13 +1226,10 @@
 +.hevcbay.com
 +.hexagon.cc
 +.hgzone.ro
-+.hhanclub.top
 +.hi10anime.com
 +.hidden.torrentonline.cc
 +.high-def.virtualplace.ro
 +.highspeedtorrents.org
-+.hitpt.com
-+.hitpt.org
 +.home.yxgz.club
 +.homemadeporntorrents.com
 +.hon3yhd.net
@@ -1301,7 +1246,6 @@
 +.hrcj.no-ip.org
 +.ht-t.hu
 +.ht.therarbg.to
-+.hudbt.hust.edu.cn
 +.hungercity.org
 +.hunterbt.com
 +.hunterbtsex.com
@@ -1314,7 +1258,6 @@
 +.ica1616.redirectme.net
 +.icefilms.info
 +.icefilms.unblocked.llc
-+.icetorrent.org
 +.icybits.hopto.org
 +.idealtorrent.com
 +.idope.d4.re
@@ -1374,7 +1317,6 @@
 +.itt.cbr-ro.com
 +.iwannawatch.is
 +.iwatchonline.unblocked.llc
-+.j99.info
 +.jamendo.com
 +.jamtothis.com
 +.japan-tv.afraid.org
@@ -1388,7 +1330,6 @@
 +.jopa.cz
 +.josefinefan.dyndns.org
 +.journeyman.tv
-+.joyhd.net
 +.joytorrent.com
 +.joytorrent.xyz
 +.jpopsuki.eu
@@ -1403,11 +1344,9 @@
 +.kaa.animeconnection.net
 +.kaffee-wellblech.no-ip.biz
 +.kaizoku-fansubs.com
-+.kamept.com
 +.kanal-4.de
 +.kanava.org
 +.kaoskrew.org
-+.karagarga.in
 +.karagarga.net
 +.karaoke-world.co.uk
 +.kat.am
@@ -1423,7 +1362,6 @@
 +.katz.to
 +.kazenokoefansubs.fansub-torrents.com
 +.kaztorka.org
-+.keepfrds.com
 +.kickass.cm
 +.kickass.me.uk
 +.kickass.mrunblock.pro
@@ -1473,14 +1411,12 @@
 +.labs.boramalper.org
 +.lacraiatorrent.com
 +.laillisettorrentit.net
-+.landof.tv
 +.lanouvelle.cc
 +.lapache.info
 +.last-crack.com
 +.latinbit.com
 +.latinoxtreme.org
 +.layarkaca21.ru
-+.leaguehd.com
 +.learnbits.me
 +.learnbits.org
 +.learner.org
@@ -1493,7 +1429,6 @@
 +.legaltorrent.net
 +.legaltorrents.com
 +.legendary-torrents.net
-+.lemonhd.org
 +.leopard-raws.org
 +.lepiratebay.org
 +.lesbians4u.org
@@ -1555,8 +1490,6 @@
 +.lsd-tracker.eu
 +.lucke.fenesisu.moe
 +.lunatech.zaeleus.org
-+.lztr.me
-+.m-team.cc
 +.m2ktalk.com
 +.m4ufree.tv
 +.mabula.net
@@ -1568,7 +1501,6 @@
 +.mad-jack.com
 +.madcapjv.no-ip.com
 +.madeintorrent.com
-+.madsrevolution.net
 +.mafiabits.net
 +.magnet4you.me
 +.magnetdl.com
@@ -1668,7 +1600,6 @@
 +.mobile.scenelinks.ro
 +.modtang.sitesled.com
 +.moe4sale.in
-+.moecat.best
 +.mohmo.net
 +.mojblink.com
 +.mojtorrent.com
@@ -1678,7 +1609,6 @@
 +.monova.unblocked.llc
 +.monstertracker.pl
 +.moobs.hu
-+.morethan.tv
 +.motorworld.net
 +.movcr.cc
 +.movi.ucoz.ro
@@ -1723,7 +1653,6 @@
 +.mpggalaxy.mine.nu
 +.mpn.freehostia.com
 +.mrtwig.net
-+.msg.vg
 +.muaythaitorrents.com
 +.multi-torrent.ru
 +.multiki.arjlover.net
@@ -1762,14 +1691,12 @@
 +.najnovije.net
 +.nanikano.no-ip.org
 +.nanobits.info
-+.nanyangpt.com
 +.nasa.gov
 +.natorrent.com
 +.natorrente.com
 +.ncore.cc
 +.ncore.hu
 +.ncore.pro
-+.nebulance.io
 +.nemesis09.com
 +.nerealus.lt
 +.netbsd.org
@@ -1783,7 +1710,6 @@
 +.nfoogle.com
 +.nhentai.net
 +.nhltorrents.co.uk
-+.nicept.net
 +.nineoneone.nl
 +.nipples.hopto.org
 +.nipponsei.minglong.org
@@ -1806,7 +1732,6 @@
 +.noviteti.com
 +.nowarez.se
 +.nowfilms.ru
-+.npupt.com
 +.ns-1.x-fins.com
 +.ns3109441.mypdns.org
 +.ns349743.ip-91-121-106.eu
@@ -1817,7 +1742,6 @@
 +.ntrace.in
 +.nutorrent.com
 +.nw0.info
-+.nwsuaf6.edu.cn
 +.nxtgn.org
 +.nyaa.eu
 +.nyaa.net
@@ -1844,7 +1768,6 @@
 +.onlytorrents.com
 +.open.acgnxtracker.com
 +.open.acgtracker.com
-+.open.cd
 +.open.demonii.si
 +.open.demonoid.ch
 +.open.dstud.io
@@ -1872,10 +1795,8 @@
 +.opentracker2.lain.moscow
 +.opentrackers.org
 +.openwebtorrent.com
-+.oppaiti.me
 +.orangetorrent.com
 +.orbdesign.net
-+.orgtgju.org
 +.orion.si
 +.orpheus.network
 +.oseane-tk.com
@@ -1886,7 +1807,6 @@
 +.otorrents.unblocked.llc
 +.otxataba.net
 +.ourbd.net
-+.ourbits.club
 +.outlaw.lv
 +.outragedmoderates.org
 +.over-easy.net
@@ -2126,11 +2046,7 @@
 +.psytorrents.info
 +.ptanime.net
 +.pte.nu
-+.pterclub.com
 +.ptfiles.org
-+.pthome.net
-+.ptsbao.club
-+.pttime.org
 +.public-tracker.zooki.xyz
 +.public.popcorn-tracker.org
 +.publicdomaintorrents.com
@@ -2153,7 +2069,6 @@
 +.qbittorrent.org
 +.qemist.info
 +.qg.lorzl.gq
-+.qingwa.pro
 +.qtorrents.net
 +.quorks.ath.cx
 +.quorks.com
@@ -2384,7 +2299,6 @@
 +.sharezone.biz
 +.sharingcode.com
 +.sharingzone.se
-+.sharkpt.net
 +.shellife.eu
 +.shi-fa.cjb.net
 +.shnflac.net
@@ -2398,11 +2312,9 @@
 +.siluhd.com
 +.simplestorrent.com
 +.siscate.com.ar
-+.sjtu.edu.cn
 +.sktorrent.eu
 +.skvtorrent.at.ua
 +.sky-tech.hu
-+.skyey2.com
 +.skytorrents.lol
 +.skytorrents.to
 +.skytorrents.unblocked.llc
@@ -2432,7 +2344,6 @@
 +.solidz.com
 +.sonchou.azuranet.com
 +.sonofshun.com
-+.soulvoice.club
 +.soundpark.space
 +.soundplace.net
 +.southparkx.net
@@ -2459,7 +2370,6 @@
 +.sport-video.org.ua
 +.sportshare.org
 +.sporttorrent.com
-+.springsunday.net
 +.spynova.net
 +.spzang.org
 +.srbijaclub.com
@@ -2523,6 +2433,7 @@
 +.t1.hloli.org
 +.t1.itrus.su
 +.t1.leech.ie
++.t1.torrentstream.org
 +.t2.itrus.su
 +.t2.leech.ie
 +.t3.leech.ie
@@ -2681,8 +2592,6 @@
 +.tiraz.net
 +.titaniumtorrents.net
 +.titans-team.fr.cr
-+.tju.pt
-+.tjupt.org
 +.tk.mabo.ltd
 +.tmnsp.net
 +.tnttorrent.info
@@ -2968,7 +2877,6 @@
 +.torrents.shexnet.com
 +.torrents.soundarea.org
 +.torrents.su
-+.torrents.tmtime.dev
 +.torrents.to
 +.torrents.yourexotic.com
 +.torrents3d.ru
@@ -2979,7 +2887,6 @@
 +.torrentsee23.com
 +.torrentsee24.com
 +.torrentseed.org
-+.torrentseeds.org
 +.torrentseeker.com
 +.torrentsfilmeshd.tv
 +.torrentsforall.net
@@ -3051,9 +2958,9 @@
 +.total-share.org
 +.totalchaos.me.uk
 +.totaltorrents.com
-+.totheglory.im
 +.toxicj.net
 +.toxictorrents.com
++.tp.m-team.cc
 +.tparser.org
 +.tpb.biz
 +.tpb.cool
@@ -3188,7 +3095,6 @@
 +.tracker.harry.lu
 +.tracker.hifimarket.in
 +.tracker.highlandfox.com
-+.tracker.hismz.cn
 +.tracker.iamhansen.xyz
 +.tracker.idocdn.com
 +.tracker.ilibr.org
@@ -3212,8 +3118,6 @@
 +.tracker.lintk.me
 +.tracker.linvk.com
 +.tracker.majin2007.com
-+.tracker.manager.itislove.cz
-+.tracker.manager.v6.navy
 +.tracker.manga-anime.ro
 +.tracker.manga-ton1x.net
 +.tracker.marinsm.com
@@ -3241,6 +3145,7 @@
 +.tracker.okade.pro
 +.tracker.onetracker.net
 +.tracker.open-internet.nl
++.tracker.openface.co
 +.tracker.opentorrent.top
 +.tracker.opentracker.se
 +.tracker.opentrackr.com
@@ -3275,7 +3180,6 @@
 +.tracker.sela.st
 +.tracker.serveftp.org
 +.tracker.sextorrents.ru
-+.tracker.sharebro.in
 +.tracker.sharereactor.ro
 +.tracker.shkinev.me
 +.tracker.sktorrent.net
@@ -3376,7 +3280,6 @@
 +.tribalmixes.com
 +.tricitytorrents.com
 +.triptorrents.com
-+.trontv.com
 +.troypoint.com
 +.trun.tom.ru
 +.trurl3.pl
@@ -3429,7 +3332,6 @@
 +.u.wwwww.wtf
 +.u2.dmhy.org
 +.u2torrents.com
-+.uabits.today
 +.uatracker.net
 +.uberprofile.info
 +.udp-tracker.adgk.net
@@ -3763,7 +3665,6 @@
 +.x264.me
 +.x264.us
 +.x5.xatab-repack.com
-+.xauat6.edu.cn
 +.xbit.pw
 +.xbitz.org
 +.xbox.udp.at

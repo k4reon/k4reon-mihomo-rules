@@ -1,16 +1,9 @@
-+.api.imem.app
-+.api.swiftgram.app
-+.bintray.com
 +.cdn-telegram.org
 +.comments.app
 +.contest.com
 +.fragment.com
-+.graph.facebook.com
 +.graph.org
-+.legra.ph
-+.mbrx.app
 +.quiz.directory
-+.stel.com
 +.t.me
 +.tdesktop.com
 +.telega.one
@@ -20,7 +13,6 @@
 +.telegram.me
 +.telegram.org
 +.telegram.space
-+.telegramdownload.com
 +.telesco.pe
 +.tg.dev
 +.ton.org
@@ -31,7 +23,6 @@
 +.whatsapp-plus.info
 +.whatsapp-plus.me
 +.whatsapp-plus.net
-+.whatsapp.biz
 +.whatsapp.cc
 +.whatsapp.com
 +.whatsapp.info
