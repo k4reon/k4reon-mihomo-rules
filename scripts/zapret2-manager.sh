@@ -336,6 +336,48 @@ yt_edge_score() {
     echo "$worst"
 }
 
+yt_speed_test() {
+    local max="${1:-15}" runs="${YT_SPEED_RUNS:-3}" url="https://www.youtube.com/" i out code size time speed sum=0 avg avg_mb mbit edge_ms
+    say "Тест скорости YouTube (IPv4, страница www.youtube.com, прогонов: $runs)..."
+    for i in $(seq 1 "$runs"); do
+        out=$(curl -4 -sS -A Mozilla --connect-timeout 5 --max-time "$max" -o /dev/null \
+            -w '%{http_code} %{size_download} %{time_total} %{speed_download}' "$url" 2>/dev/null || true)
+        set -- $out
+        code="${1:-000}"
+        size="${2:-0}"
+        time="${3:-0}"
+        speed="${4:-0}"
+        if [ "$code" != "200" ]; then
+            fail "www.youtube.com вернул $code"
+            return 1
+        fi
+        printf '  Прогон %s: %.2f МБ за %.2f с, %.2f Мбит/с\n' \
+            "$i" "$(awk -v s="$size" 'BEGIN { print s / 1048576 }')" \
+            "$time" "$(awk -v s="$speed" 'BEGIN { print s * 8 / 1000000 }')"
+        sum=$(awk -v a="$sum" -v b="$speed" 'BEGIN { print a + b }')
+    done
+    avg=$(awk -v s="$sum" -v n="$runs" 'BEGIN { printf "%.0f", s / n }')
+    avg_mb=$(awk -v s="$avg" 'BEGIN { printf "%.2f", s / 1048576 }')
+    mbit=$(awk -v s="$avg" 'BEGIN { printf "%.2f", s * 8 / 1000000 }')
+    edge_ms=$(yt_edge_score 8)
+    say "Средняя скорость: ${avg_mb} МБ/с (${mbit} Мбит/с)"
+    if [ "$edge_ms" = "999999" ]; then
+        fail "CDN видео (rr*.googlevideo.com): недоступен"
+        return 1
+    fi
+    say "CDN видео (rr*.googlevideo.com): ${edge_ms} ms"
+    if [ "$(awk -v s="$avg" 'BEGIN { print (s >= 2097152) ? 1 : 0 }')" = "1" ]; then
+        ok "Запас скорости: 1080p+"
+    elif [ "$(awk -v s="$avg" 'BEGIN { print (s >= 1048576) ? 1 : 0 }')" = "1" ]; then
+        ok "Запас скорости: 1080p"
+    elif [ "$(awk -v s="$avg" 'BEGIN { print (s >= 524288) ? 1 : 0 }')" = "1" ]; then
+        warn "Запас скорости: ~720p"
+    else
+        warn "Скорость низкая (<720p) — видео может буферизоваться"
+    fi
+    return 0
+}
+
 yt_test() {
     local max="${1:-10}" failed=0 i url code line edge
     local -a urls=(
@@ -1098,7 +1140,7 @@ strategy_menu() {
         status_card
         say ""
         tui_menu_reset
-        tui_menu_add 1 "Проверить текущую стратегию"
+        tui_menu_add 1 "Проверить текущую стратегию и скорость"
         tui_menu_add 2 "Подобрать / выбрать стратегию (blockcheck2)"
         tui_menu_add 3 "Редактировать вручную (nano)"
         tui_menu_add 4 "Применить профиль из файла"
@@ -1107,7 +1149,7 @@ strategy_menu() {
         tui_menu_footer "Документация: https://github.com/k4reon/k4reon-mihomo-rules/blob/main/docs/zapret2-manager.md"
         tui_menu_choose c 1
         case "$c" in
-            1) tui_clear; say "Проверка YouTube (IPv4, таймаут до 8 с)..."; say ""; yt_test 8; pause ;;
+            1) tui_clear; say "Проверка YouTube (IPv4, таймаут до 8 с)..."; say ""; yt_test 8; say ""; yt_speed_test 15; pause ;;
             2) do_scan; pause ;;
             3) edit_strategy; pause ;;
             4)
@@ -1129,7 +1171,7 @@ main_menu() {
         say ""
         tui_menu_reset
         tui_menu_add 1 "Проверить сервер"
-        tui_menu_add 2 "Проверить YouTube"
+        tui_menu_add 2 "Проверить YouTube и скорость"
         tui_menu_add 3 "Установить / обновить zapret2" primary
         tui_menu_add 4 "Стратегии"
         tui_menu_add 5 "Показать статус"
@@ -1154,6 +1196,8 @@ main_menu() {
                     say ""
                     yt_test 5
                 fi
+                say ""
+                yt_speed_test 15
                 pause
                 ;;
             3)
@@ -1215,6 +1259,7 @@ Usage:
   zapret2-manager.sh                 interactive menu
   zapret2-manager.sh check           check server, change nothing
   zapret2-manager.sh test            test YouTube
+  zapret2-manager.sh speed           test YouTube throughput
   zapret2-manager.sh status          status
   zapret2-manager.sh install         install/update latest zapret2
   zapret2-manager.sh install --force install even if YouTube works
@@ -1245,6 +1290,7 @@ case "${1:-}" in
         say "Проверка YouTube (IPv4, таймаут до 10 с)..."
         yt_test 10
         ;;
+    speed) yt_speed_test 15 ;;
     status) do_status ;;
     install)
         shift || true
