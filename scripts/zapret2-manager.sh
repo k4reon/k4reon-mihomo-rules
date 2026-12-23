@@ -780,11 +780,11 @@ do_scan() {
     mkdir -p "$REPORT_DIR" "$tmpd"
     backup_all >/dev/null
     edge_host=$(yt_edge_hosts | head -n 1)
-    scan_domains="youtu.be"
     if [ -n "$edge_host" ]; then
-        scan_domains="$scan_domains $edge_host"
-        say "Проверяю также CDN видео: $edge_host"
+        scan_domains="$edge_host"
+        say "Проверяю CDN видео: $edge_host (youtu.be проверится при отборе)"
     else
+        scan_domains="youtu.be"
         warn "не удалось получить rr*.googlevideo.com — проверяю только youtu.be"
     fi
     say "Останавливаю zapret2 и запускаю blockcheck2 (это может занять несколько минут)..."
