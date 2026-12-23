@@ -281,13 +281,70 @@ EOF
     chmod 600 "$STATE_FILE"
 }
 
+yt_edge_hosts() {
+    local f="/run/zapret2-googlevideo-edge" tmp age
+    if [ -s "$f" ]; then
+        age=$(( $(date +%s) - $(stat -c %Y "$f" 2>/dev/null || echo 0) ))
+        if [ "$age" -ge 0 ] && [ "$age" -lt 21600 ]; then
+            cat "$f"
+            return 0
+        fi
+    fi
+    tmp="/tmp/zapret2-yt-edge.$$"
+    curl -4 -sS -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36' \
+        --connect-timeout 5 --max-time 15 -H 'Accept-Language: en-US,en;q=0.9' \
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&hl=en&gl=US" -o "$tmp" 2>/dev/null || true
+    if [ -s "$tmp" ]; then
+        grep -oE 'rr[0-9]+---sn-[a-z0-9-]+\.googlevideo\.com' "$tmp" 2>/dev/null \
+            | sort -u | head -n 3 > "$f.tmp.$$" || true
+        if [ -s "$f.tmp.$$" ]; then
+            mv -f "$f.tmp.$$" "$f" 2>/dev/null || true
+        else
+            rm -f "$f.tmp.$$" 2>/dev/null || true
+        fi
+    fi
+    rm -f "$tmp" 2>/dev/null || true
+    [ -s "$f" ] && cat "$f"
+    return 0
+}
+
+yt_edge_ok() {
+    local max="${1:-8}" hosts h code
+    hosts=$(yt_edge_hosts)
+    [ -n "$hosts" ] || return 0
+    for h in $hosts; do
+        code=$(curl -4 -sS -o /dev/null --connect-timeout 4 --max-time "$max" \
+            -w '%{http_code}' "https://$h/generate_204" 2>/dev/null || true)
+        [ "$code" = "204" ] || return 1
+    done
+    return 0
+}
+
+yt_edge_score() {
+    local max="${1:-8}" hosts h out code t ms worst=0
+    hosts=$(yt_edge_hosts)
+    [ -n "$hosts" ] || { echo 999999; return 0; }
+    for h in $hosts; do
+        out=$(curl -4 -sS -o /dev/null --connect-timeout 4 --max-time "$max" \
+            -w '%{http_code} %{time_total}' "https://$h/generate_204" 2>/dev/null || true)
+        code="${out%% *}"
+        t="${out#* }"
+        [ "$code" = "204" ] || { echo 999999; return 0; }
+        ms=$(awk -v t="$t" 'BEGIN { printf "%d", t * 1000 + 0.5 }')
+        [ "$ms" -gt "$worst" ] && worst=$ms
+    done
+    echo "$worst"
+}
+
 yt_test() {
-    local max="${1:-10}" failed=0 i url code line
+    local max="${1:-10}" failed=0 i url code line edge
     local -a urls=(
         "https://www.youtube.com"
         "https://youtu.be/dQw4w9WgXcQ"
         "https://redirector.googlevideo.com"
     )
+    edge=$(yt_edge_hosts | head -n 1)
+    [ -n "$edge" ] && urls+=("https://$edge/generate_204")
     local -a pids=()
     local tmpd
     tmpd=$(mktemp -d 2>/dev/null || true)
@@ -298,8 +355,13 @@ yt_test() {
     for i in "${!urls[@]}"; do
         url="${urls[$i]}"
         (
-            code=$(curl -4I -Ss -A Mozilla --connect-timeout 4 --max-time "$max" \
-                -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)
+            if [ "${url##*/}" = "generate_204" ]; then
+                code=$(curl -4 -sS -A Mozilla --connect-timeout 4 --max-time "$max" \
+                    -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)
+            else
+                code=$(curl -4I -Ss -A Mozilla --connect-timeout 4 --max-time "$max" \
+                    -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)
+            fi
             [ -n "$code" ] || code="000"
             printf '%-38s %s\n' "$url" "$code" > "$tmpd/$i" 2>/dev/null || true
         ) &
@@ -327,7 +389,8 @@ yt_ok() {
     local max="${1:-6}" code
     code=$(curl -4I -Ss -A Mozilla --max-time "$max" -o /dev/null -w '%{http_code}' \
         "https://youtu.be/dQw4w9WgXcQ" 2>/dev/null || true)
-    [ -n "$code" ] && [ "$code" != "000" ] && [ "${code:0:1}" != "5" ]
+    [ -n "$code" ] && [ "$code" != "000" ] && [ "${code:0:1}" != "5" ] || return 1
+    yt_edge_ok "$max"
 }
 
 service_active() {
@@ -546,8 +609,8 @@ EOF
 }
 
 configure_profile_file() {
-    # $1 = file with only --filter-... lines; $2 = strategy label
-    local file="$1" label="${2:-manual}" tmp bk
+    # $1 = file with only --filter-... lines; $2 = strategy label; $3 = save profile/state (1/0)
+    local file="$1" label="${2:-manual}" save="${3:-1}" tmp bk
     [ -f "$file" ] || { fail "нет файла $file"; return 1; }
     if ! grep -q -- '--filter-tcp=443' "$file"; then
         fail "в профиле нет строки --filter-tcp=443"
@@ -571,12 +634,14 @@ PY
     systemctl restart zapret2
     sleep 2
     if service_active && yt_ok 8; then
-        mkdir -p "$PROFILE_DIR"
-        if [ "$(readlink -f "$file")" != "$(readlink -f "$PROFILE_DIR/$label.conf" 2>/dev/null || true)" ]; then
-            cp -a "$file" "$PROFILE_DIR/$label.conf"
+        if [ "$save" = "1" ]; then
+            mkdir -p "$PROFILE_DIR"
+            if [ "$(readlink -f "$file")" != "$(readlink -f "$PROFILE_DIR/$label.conf" 2>/dev/null || true)" ]; then
+                cp -a "$file" "$PROFILE_DIR/$label.conf"
+            fi
+            state_write "$(installed_version)" "$label" "minimal" "off" "$(date '+%F %T')"
+            ok "стратегия $label применена"
         fi
-        state_write "$(installed_version)" "$label" "minimal" "off" "$(date '+%F %T')"
-        ok "стратегия $label применена"
         return 0
     fi
     fail "стратегия $label не работает — откат"
@@ -669,24 +734,35 @@ lines = open(sys.argv[1], errors="replace").read().splitlines()
 seen = set()
 for i, line in enumerate(lines):
     marker = "nfqws2 "
-    if marker not in line:
+    if marker not in line or "curl_test_https" not in line:
         continue
     opts = line.split(marker, 1)[1].strip()
     if not opts.startswith("--"):
         continue
-    # AVAILABLE is printed on a following line, usually within 4 lines
-    if any("AVAILABLE" in x for x in lines[i+1:i+5]):
-        if opts not in seen:
-            seen.add(opts)
-            print(opts)
+    # Only exact success lines count. "UNAVAILABLE" also contains "AVAILABLE".
+    ok = False
+    for x in lines[i+1:i+6]:
+        x = x.strip()
+        if x == "!!!!! AVAILABLE !!!!!":
+            ok = True
+            break
+        if x.startswith("UNAVAILABLE"):
+            break
+    if ok and opts not in seen:
+        seen.add(opts)
+        print(opts)
 PY
 }
 
 build_profile_from_opts() {
-    local opts="$1" out="$2"
+    local opts="$1" out="$2" tls_opts
+    case " $opts " in
+        *" --payload="*) tls_opts="$opts" ;;
+        *) tls_opts="--payload=tls_client_hello $opts" ;;
+    esac
     cat > "$out" <<EOF
---filter-tcp=80 --filter-l7=http <HOSTLIST> --payload=http_req --lua-desync=fake:blob=fake_default_http:tcp_md5 --lua-desync=multisplit:pos=method+2 --new
---filter-tcp=443 --filter-l7=tls <HOSTLIST> --payload=tls_client_hello $opts
+--filter-tcp=80 --filter-l7=http <HOSTLIST_NOAUTO> --payload=http_req --lua-desync=fake:blob=fake_default_http:tcp_md5 --lua-desync=multisplit:pos=method+2 --new
+--filter-tcp=443 --filter-l7=tls <HOSTLIST_NOAUTO> $tls_opts
 EOF
 }
 
@@ -694,21 +770,32 @@ do_scan() {
     [ -d "$ZAPRET_DIR" ] || { fail "zapret2 не установлен"; return 1; }
     local log="$REPORT_DIR/blockcheck-$(date '+%Y-%m-%d_%H-%M-%S').log"
     local cand="/tmp/zapret2-candidates.$$"
-    local profile="/tmp/zapret2-profile.$$"
-    local bk scan_timeout scan_level
+    local tmpd="/tmp/zapret2-scan.$$"
+    local scan_timeout scan_level edge_host scan_domains
+    local total maxc n i ch best_idx best_score score chosen rep
+    local -a ok_opts=() ok_prof=() ok_score=()
     scan_timeout="${SCAN_TIMEOUT:-900}"
     scan_level="${SCAN_LEVEL:-veryquick}"
-    mkdir -p "$REPORT_DIR"
-    bk=$(backup_all)
+    maxc="${SCAN_MAX_CANDIDATES:-12}"
+    mkdir -p "$REPORT_DIR" "$tmpd"
+    backup_all >/dev/null
+    edge_host=$(yt_edge_hosts | head -n 1)
+    scan_domains="youtu.be"
+    if [ -n "$edge_host" ]; then
+        scan_domains="$scan_domains $edge_host"
+        say "Проверяю также CDN видео: $edge_host"
+    else
+        warn "не удалось получить rr*.googlevideo.com — проверяю только youtu.be"
+    fi
     say "Останавливаю zapret2 и запускаю blockcheck2 (это может занять несколько минут)..."
     systemctl stop zapret2 >/dev/null 2>&1 || true
     trap 'systemctl start zapret2 >/dev/null 2>&1 || true' EXIT
     if command -v timeout >/dev/null 2>&1; then
-        timeout "$scan_timeout" env BATCH=1 DOMAINS="youtu.be redirector.googlevideo.com" CURL_CMD=1 \
+        timeout "$scan_timeout" env BATCH=1 DOMAINS="$scan_domains" CURL_CMD=1 \
             IPVS=4 SKIP_DNSCHECK=1 SKIP_IPBLOCK=1 ENABLE_HTTP3=0 SCANLEVEL="$scan_level" \
             "$ZAPRET_DIR/blockcheck2.sh" >"$log" 2>&1 || true
     else
-        env BATCH=1 DOMAINS="youtu.be redirector.googlevideo.com" CURL_CMD=1 \
+        env BATCH=1 DOMAINS="$scan_domains" CURL_CMD=1 \
             IPVS=4 SKIP_DNSCHECK=1 SKIP_IPBLOCK=1 ENABLE_HTTP3=0 SCANLEVEL="$scan_level" \
             "$ZAPRET_DIR/blockcheck2.sh" >"$log" 2>&1 || true
     fi
@@ -717,23 +804,72 @@ do_scan() {
     say "Лог: $log"
     parse_candidates "$log" "$cand"
     if [ ! -s "$cand" ]; then
+        rm -rf "$cand" "$tmpd"
         fail "рабочие стратегии в логе не найдены"
         return 1
     fi
-    say "Найдено кандидатов: $(wc -l < "$cand")"
-    local n=0 opts
+    total=$(wc -l < "$cand")
+    say "Найдено кандидатов: $total (проверяю до $maxc)"
+    n=0
     while IFS= read -r opts; do
         n=$((n + 1))
-        [ "$n" -gt 6 ] && break
-        say "Проверка кандидата $n..."
-        build_profile_from_opts "$opts" "$profile"
-        if configure_profile_file "$profile" "auto"; then
-            rm -f "$cand" "$profile"
-            return 0
+        [ "$n" -gt "$maxc" ] && break
+        say "Проверка кандидата $n/$total..."
+        build_profile_from_opts "$opts" "$tmpd/$n.conf"
+        if configure_profile_file "$tmpd/$n.conf" "scan" 0; then
+            score=$(yt_edge_score 8)
+            [ -n "$score" ] || score=999999
+            ok_opts+=("$opts")
+            ok_prof+=("$tmpd/$n.conf")
+            ok_score+=("$score")
+            say "  OK, CDN видео: ${score} ms"
         fi
     done < "$cand"
-    rm -f "$cand" "$profile"
-    fail "ни один кандидат не прошёл проверку"
+    rm -f "$cand"
+    if [ "${#ok_opts[@]}" -eq 0 ]; then
+        rm -rf "$tmpd"
+        fail "ни один кандидат не прошёл проверку"
+        return 1
+    fi
+    best_idx=0
+    best_score=${ok_score[0]}
+    say ""
+    say "Рабочие стратегии:"
+    for i in "${!ok_opts[@]}"; do
+        say "  $((i + 1)). ${ok_opts[$i]}  [CDN: ${ok_score[$i]} ms]"
+        if [ "${ok_score[$i]}" -lt "$best_score" ]; then
+            best_score=${ok_score[$i]}
+            best_idx=$i
+        fi
+    done
+    say ""
+    chosen=$((best_idx + 1))
+    if [ "$TUI" -eq 1 ]; then
+        chosen=$(ask "Выбери стратегию [1-${#ok_opts[@]}] (Enter — лучшая $chosen)" "$chosen")
+        case "$chosen" in ''|*[!0-9]*) chosen=$((best_idx + 1)) ;; esac
+        if [ "$chosen" -lt 1 ] || [ "$chosen" -gt "${#ok_opts[@]}" ]; then
+            chosen=$((best_idx + 1))
+        fi
+    fi
+    rep="$REPORT_DIR/strategies-$(date '+%Y-%m-%d_%H-%M-%S').txt"
+    {
+        echo "Лог: $log"
+        echo "CDN: $(yt_edge_hosts | tr '\n' ' ')"
+        echo
+        for i in "${!ok_opts[@]}"; do
+            echo "$((i + 1)). ${ok_opts[$i]} [CDN: ${ok_score[$i]} ms]"
+        done
+        echo
+        echo "Выбрана: $chosen"
+    } > "$rep" 2>/dev/null || true
+    if configure_profile_file "${ok_prof[$((chosen - 1))]}" "auto" 1; then
+        say "Выбрана стратегия #$chosen (CDN: ${ok_score[$((chosen - 1))]} ms)"
+        say "Список стратегий: $rep"
+        rm -rf "$tmpd"
+        return 0
+    fi
+    rm -rf "$tmpd"
+    fail "не удалось применить выбранную стратегию"
     return 1
 }
 
@@ -742,8 +878,8 @@ edit_strategy() {
     mkdir -p "$PROFILE_DIR"
     if [ ! -f "$file" ]; then
         cat > "$file" <<'EOF'
---filter-tcp=80 --filter-l7=http <HOSTLIST> --payload=http_req --lua-desync=fake:blob=fake_default_http:tcp_md5 --lua-desync=multisplit:pos=method+2 --new
---filter-tcp=443 --filter-l7=tls <HOSTLIST> --payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000 --lua-desync=multidisorder:pos=1,midsld
+--filter-tcp=80 --filter-l7=http <HOSTLIST_NOAUTO> --payload=http_req --lua-desync=fake:blob=fake_default_http:tcp_md5 --lua-desync=multisplit:pos=method+2 --new
+--filter-tcp=443 --filter-l7=tls <HOSTLIST_NOAUTO> --payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000 --lua-desync=multidisorder:pos=1,midsld
 EOF
     fi
     if ! command -v nano >/dev/null 2>&1; then
@@ -960,7 +1096,7 @@ strategy_menu() {
         say ""
         tui_menu_reset
         tui_menu_add 1 "Проверить текущую стратегию"
-        tui_menu_add 2 "Подобрать автоматически (blockcheck2)"
+        tui_menu_add 2 "Подобрать / выбрать стратегию (blockcheck2)"
         tui_menu_add 3 "Редактировать вручную (nano)"
         tui_menu_add 4 "Применить профиль из файла"
         tui_menu_add 0 "Назад"
@@ -1079,7 +1215,7 @@ Usage:
   zapret2-manager.sh status          status
   zapret2-manager.sh install         install/update latest zapret2
   zapret2-manager.sh install --force install even if YouTube works
-  zapret2-manager.sh scan            blockcheck2 and pick strategy
+  zapret2-manager.sh scan            blockcheck2, test video CDN, pick best strategy
   zapret2-manager.sh edit            edit manual strategy in nano
   zapret2-manager.sh swap [auto|GB]  configure swap
   zapret2-manager.sh apply FILE      apply profile file

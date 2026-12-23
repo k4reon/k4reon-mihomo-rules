@@ -12,8 +12,8 @@
 1. Проверяет сервер: ОС, systemd, `nftables`, UFW, Docker, nginx,
    WAN-интерфейс, IPv6, swap и состояние `nftables.service`.
 2. Проверяет доступность YouTube (`www.youtube.com`, `youtu.be`,
-   `redirector.googlevideo.com`). Если YouTube уже открывается —
-   установка не требуется.
+   `redirector.googlevideo.com` и реальный CDN видео `rr*.googlevideo.com`).
+   Если YouTube уже открывается — установка не требуется.
 3. Берёт **последнюю** версию `zapret2` через GitHub API
    `releases/latest`.
 4. Скачивает архив и сверяет `sha256` архива и бинарников.
@@ -75,7 +75,7 @@ zapret2-manager
 
 ```text
 1. Проверить текущую стратегию
-2. Подобрать автоматически (blockcheck2)
+2. Подобрать / выбрать стратегию (blockcheck2)
 3. Редактировать вручную (nano)
 4. Применить профиль из файла
 0. Назад
@@ -86,13 +86,22 @@ zapret2-manager
 | Стратегия | Что делает |
 |---|---|
 | `default` | стандартная стратегия `zapret2` |
-| `auto` | `blockcheck2`, затем проверка кандидатов |
+| `auto` | `blockcheck2` по `youtu.be` и `rr*.googlevideo.com`, проверка кандидатов на CDN видео, выбор лучшей/списка |
 | `manual` | файл `/etc/zapret2-manager/profiles/manual.conf`, правка в `nano` |
 | `custom` | профиль из файла через `apply` |
 | `rollback` | возврат предыдущего конфига |
 
 Перед применением стратегии делается бэкап. Если после рестарта
 YouTube не проходит проверку — конфиг автоматически возвращается.
+Проверка включает не только `www.youtube.com` и `youtu.be`, но и
+`rr*.googlevideo.com` — CDN, с которого грузятся сами ролики.
+
+При подборе `blockcheck2` тестирует `youtu.be` и текущий `rr*.googlevideo.com`.
+Найденные рабочие кандидаты проверяются на всех полученных CDN-хостах;
+в TUI показывается список с задержкой CDN, можно выбрать номер или
+нажать Enter для лучшей (минимальная задержка). В CLI (`zapret2 scan`)
+выбирается лучшая автоматически. Список сохраняется в
+`/root/zapret2-reports/strategies-*.txt`.
 
 Для ручной правки используется файл:
 
@@ -133,7 +142,7 @@ zapret2 test               # проверить YouTube
 zapret2 status             # статус
 zapret2 install            # установить/обновить latest
 zapret2 install --force    # установить, даже если YouTube уже работает
-zapret2 scan               # blockcheck2 и выбор стратегии
+zapret2 scan               # blockcheck2, проверка CDN видео и выбор стратегии
 zapret2 swap               # меню swap (авто/вручную)
 zapret2 swap auto          # авто-размер swap
 zapret2 swap 4             # swap 4 ГБ
@@ -184,7 +193,7 @@ googlevideo.com
 /etc/zapret2-manager/state.conf                версия и стратегия
 /etc/zapret2-manager/profiles/                 профили стратегий
 /root/zapret2-backups/                         бэкапы
-/root/zapret2-reports/                         отчёты и логи blockcheck2
+/root/zapret2-reports/                         отчёты, список стратегий и логи blockcheck2
 /etc/systemd/system/zapret2.service.d/restart.conf
 /var/log/zapret2-manager.log
 ```
@@ -195,7 +204,8 @@ googlevideo.com
 - zapret не меняет регион и не убирает рекламу;
 - UDP/QUIC-профиль выключен, Hysteria на UDP/443 не затрагивается;
 - при недоступном GitHub API установка останавливается с ошибкой;
-- `blockcheck2` может идти несколько минут и пишет большой лог.
+- `blockcheck2` может идти несколько минут и пишет большой лог;
+- список `rr*.googlevideo.com` берётся со страницы YouTube и кешируется на 6 часов в `/run/zapret2-googlevideo-edge`.
 
 ## Проверено
 
