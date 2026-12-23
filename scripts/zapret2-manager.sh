@@ -631,6 +631,7 @@ else:
     s += "\n" + new + "\n"
 open(conf, 'w').write(s)
 PY
+    systemctl reset-failed zapret2 >/dev/null 2>&1 || true
     systemctl restart zapret2
     sleep 2
     if service_active && yt_ok 8; then
@@ -646,6 +647,7 @@ PY
     fi
     fail "стратегия $label не работает — откат"
     cp -a "$bk/config" "$CONF"
+    systemctl reset-failed zapret2 >/dev/null 2>&1 || true
     systemctl restart zapret2 >/dev/null 2>&1 || true
     return 1
 }
@@ -789,6 +791,7 @@ do_scan() {
     fi
     say "Останавливаю zapret2 и запускаю blockcheck2 (это может занять несколько минут)..."
     systemctl stop zapret2 >/dev/null 2>&1 || true
+    systemctl reset-failed zapret2 >/dev/null 2>&1 || true
     trap 'systemctl start zapret2 >/dev/null 2>&1 || true' EXIT
     if command -v timeout >/dev/null 2>&1; then
         timeout "$scan_timeout" env BATCH=1 DOMAINS="$scan_domains" CURL_CMD=1 \
