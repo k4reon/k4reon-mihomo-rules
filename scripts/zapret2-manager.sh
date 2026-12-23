@@ -336,9 +336,24 @@ yt_edge_score() {
     echo "$worst"
 }
 
+yt_speed_url() {
+    local tmp="/tmp/zapret2-ytpage.$$" path
+    curl -4 -sS -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36' \
+        --connect-timeout 5 --max-time 15 "https://www.youtube.com/" -o "$tmp" 2>/dev/null || true
+    path=$(grep -oE '/s/player/[^"'\'' ]+\.js' "$tmp" 2>/dev/null | head -n 1)
+    rm -f "$tmp" 2>/dev/null || true
+    if [ -n "$path" ]; then
+        printf 'https://www.youtube.com%s\n' "$path"
+    else
+        printf 'https://www.youtube.com/\n'
+    fi
+}
+
 yt_speed_test() {
-    local max="${1:-15}" runs="${YT_SPEED_RUNS:-3}" url="https://www.youtube.com/" i out code size time speed sum=0 avg avg_mb mbit edge_ms
-    say "Тест скорости YouTube (IPv4, страница www.youtube.com, прогонов: $runs)..."
+    local max="${1:-15}" runs="${YT_SPEED_RUNS:-2}" url label i out code size time speed sum=0 avg avg_mb mbit edge_ms
+    url=$(yt_speed_url)
+    label="${url#https://}"
+    say "Тест скорости YouTube (IPv4, $label, прогонов: $runs)..."
     for i in $(seq 1 "$runs"); do
         out=$(curl -4 -sS -A Mozilla --connect-timeout 5 --max-time "$max" -o /dev/null \
             -w '%{http_code} %{size_download} %{time_total} %{speed_download}' "$url" 2>/dev/null || true)
@@ -820,7 +835,7 @@ do_scan() {
     local -a ok_opts=() ok_prof=() ok_score=()
     scan_timeout="${SCAN_TIMEOUT:-900}"
     scan_level="${SCAN_LEVEL:-veryquick}"
-    maxc="${SCAN_MAX_CANDIDATES:-12}"
+    maxc="${SCAN_MAX_CANDIDATES:-30}"
     mkdir -p "$REPORT_DIR" "$tmpd"
     backup_all >/dev/null
     edge_host=$(yt_edge_hosts | head -n 1)
@@ -854,11 +869,15 @@ do_scan() {
         return 1
     fi
     total=$(wc -l < "$cand")
-    say "Найдено кандидатов: $total (проверяю до $maxc)"
+    if [ "$maxc" -gt 0 ] && [ "$maxc" -lt "$total" ]; then
+        say "Найдено кандидатов: $total (проверяю первые $maxc, SCAN_MAX_CANDIDATES=0 — все)"
+    else
+        say "Найдено кандидатов: $total (проверяю все)"
+    fi
     n=0
     while IFS= read -r opts; do
         n=$((n + 1))
-        [ "$n" -gt "$maxc" ] && break
+        [ "$maxc" -gt 0 ] && [ "$n" -gt "$maxc" ] && break
         say "Проверка кандидата $n/$total..."
         build_profile_from_opts "$opts" "$tmpd/$n.conf"
         if configure_profile_file "$tmpd/$n.conf" "scan" 0; then
