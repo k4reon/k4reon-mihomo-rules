@@ -8,8 +8,8 @@
 #
 #  Что делает:
 #    1) определяет ветку OpenWrt (24.10 или 25.12) и архитектуру;
-#    2) проверяет wpad: wpad-basic-* не умеет 802.11v, предлагает
-#       заменить его на полный wpad-mbedtls;
+#    2) проверяет wpad: если его нет или стоит wpad-basic-*, предлагает
+#       установить/заменить на полный wpad-mbedtls (нужен для 802.11v);
 #    3) качает roamd, luci-app-roamd и русский перевод;
 #    4) сверяет sha256 по манифесту;
 #    5) ставит пакеты штатным apk/opkg;
@@ -182,11 +182,61 @@ wpad_ok() {
     esac
 }
 
+LISTS_UPDATED=0
+
+update_pkg_lists() {
+    [ "$LISTS_UPDATED" -eq 1 ] && return 0
+    say "Обновление списков пакетов..."
+    if [ "$PM" = "apk" ]; then
+        apk update >/dev/null 2>&1 || say "  (apk update не удался — продолжаем)"
+    else
+        opkg update >/dev/null 2>&1 || say "  (opkg update не удался — продолжаем)"
+    fi
+    LISTS_UPDATED=1
+}
+
 ensure_wpad() {
     variant="$(wpad_variant)"
+
     if [ -z "$variant" ]; then
-        say "wpad не найден — проверьте, что установлен hostapd/wpad."
-        return 1
+        say ""
+        say "wpad не найден — установим полный wpad-mbedtls (802.11v + SAE)."
+
+        if [ "$DRY_RUN" -eq 1 ]; then
+            say "[dry-run] установить wpad-mbedtls"
+            return 0
+        fi
+
+        if [ "$ASSUME_YES" -eq 0 ]; then
+            if [ ! -t 0 ]; then
+                say "Нужно подтверждение: запустите интерактивно или добавьте --yes."
+                return 1
+            fi
+            printf 'Установить wpad-mbedtls? [Y/n]: '
+            read ans
+            case "$ans" in
+                n|N|no|No|нет|Нет)
+                    say "Отменено: без полного wpad roamd не заработает."
+                    return 1
+                    ;;
+            esac
+        fi
+
+        update_pkg_lists
+        if [ "$PM" = "apk" ]; then
+            apk add wpad-mbedtls || { say "Не удалось установить wpad-mbedtls."; return 1; }
+        else
+            opkg install wpad-mbedtls || { say "Не удалось установить wpad-mbedtls."; return 1; }
+        fi
+        /etc/init.d/wpad restart >/dev/null 2>&1 || true
+        sleep 2
+        wifi up >/dev/null 2>&1 || true
+        if ! wpad_ok "$(wpad_variant)"; then
+            say "wpad-mbedtls установлен, но wpad не определился — проверьте пакеты."
+            return 1
+        fi
+        say "wpad-mbedtls установлен, Wi-Fi перезапущен."
+        return 0
     fi
 
     if wpad_ok "$variant"; then
@@ -222,12 +272,21 @@ ensure_wpad() {
     fi
 
     say "Замена $variant -> wpad-mbedtls..."
+    update_pkg_lists
     if [ "$PM" = "apk" ]; then
         apk del "$variant" || { say "Не удалось удалить $variant."; return 1; }
-        apk add wpad-mbedtls || { say "Не удалось поставить wpad-mbedtls."; return 1; }
+        if ! apk add wpad-mbedtls; then
+            say "Не удалось поставить wpad-mbedtls; пробую вернуть $variant."
+            apk add "$variant" >/dev/null 2>&1 || true
+            return 1
+        fi
     else
         opkg remove "$variant" || { say "Не удалось удалить $variant."; return 1; }
-        opkg install wpad-mbedtls || { say "Не удалось поставить wpad-mbedtls."; return 1; }
+        if ! opkg install wpad-mbedtls; then
+            say "Не удалось поставить wpad-mbedtls; пробую вернуть $variant."
+            opkg install "$variant" >/dev/null 2>&1 || true
+            return 1
+        fi
     fi
 
     /etc/init.d/wpad restart >/dev/null 2>&1 || true
@@ -371,12 +430,7 @@ install_pkgs() {
 
     say ""
     say "Контрольные суммы: совпали"
-    say "Обновление списков пакетов..."
-    if [ "$PM" = "apk" ]; then
-        apk update >/dev/null 2>&1 || say "  (apk update не удался — продолжаем)"
-    else
-        opkg update >/dev/null 2>&1 || say "  (opkg update не удался — продолжаем)"
-    fi
+    update_pkg_lists
     say "Установка..."
 
     if [ "$PM" = "apk" ]; then
