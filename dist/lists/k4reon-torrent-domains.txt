@@ -3100,13 +3100,13 @@
 +.tracker.ilibr.org
 +.tracker.imgoingto.icu
 +.tracker.internetwarriors.net
-+.tracker.iperson.xyz
 +.tracker.ipv6tracker.org
 +.tracker.ipv6tracker.ru
 +.tracker.ixuexi.click
 +.tracker.jae.moe
 +.tracker.jdx3.org
 +.tracker.k.vu
++.tracker.kagami.blog
 +.tracker.kali.org
 +.tracker.kamigami.org
 +.tracker.kicks-ass.net
@@ -3480,6 +3480,7 @@
 +.wpp-fansubs.com
 +.wrestling-gigant.com
 +.wunza.ws
++.www.2600.com
 +.www.700m.bz
 +.www.acid-lounge.org.uk
 +.www.aenianos.com.br
